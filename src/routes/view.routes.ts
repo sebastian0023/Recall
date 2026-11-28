@@ -9,8 +9,12 @@ import {
     loginForm,
     logout,
     noticeFromQuery,
+    recordingCreateView,
     recordingDetail,
     recordingList,
+    recordingProcessView,
+    recordingSummarizeView,
+    recordingUploadUrlView,
     register,
     registerForm,
     resendVerificationView,
@@ -23,7 +27,7 @@ import {
 } from "../controllers/view.controller.js";
 import { googleCallbackPath } from "../lib/google.js";
 import { viewAuth } from "../middlewares/auth.js";
-import { requireRole } from "../middlewares/authorize.js";
+import { requireRole, requireVerifiedEmail } from "../middlewares/authorize.js";
 import { validate } from "../middlewares/validate.js";
 import { idParams } from "../schemas/common.schema.js";
 import { listRecordingsQuery } from "../schemas/recording.schema.js";
@@ -111,7 +115,17 @@ if (env.GOOGLE_ENABLED) router.get(googleCallbackPath(), googleCallback);
 router.get("/", viewAuth, home);
 router.use(["/recordings", "/users"], viewAuth);
 router.get("/recordings", validate({ query: listRecordingsQuery }), recordingList);
+router.post("/recordings/upload-url", requireVerifiedEmail, recordingUploadUrlView);
+router.post("/recordings/new", requireVerifiedEmail, recordingCreateView);
 router.get("/recordings/:id", validate({ params: idParams }), recordingDetail);
+router.post("/recordings/:id/process", requireVerifiedEmail, validate({ params: idParams }), recordingProcessView);
+router.post(
+    "/recordings/:id/summarize",
+    requireVerifiedEmail,
+    express.urlencoded({ extended: false }),
+    validate({ params: idParams }),
+    recordingSummarizeView,
+);
 router.get("/users", requireRole("ADMIN"), userList);
 
 router.use(["/recordings", "/users"], viewNotFound);

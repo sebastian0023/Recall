@@ -75,6 +75,16 @@ if (!LOG_LEVELS.includes(LOG_LEVEL as LogLevel)) {
   throw new Error(`LOG_LEVEL is invalid ("${LOG_LEVEL}"); use one of: ${LOG_LEVELS.join(", ")}`);
 }
 
+// AWS: S3 (audio), Transcribe (transcripción) y Bedrock (resúmenes). Las credenciales las toma el SDK de su cadena
+// por defecto (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, ~/.aws/credentials o el rol de la instancia).
+// Sin S3_BUCKET la integración queda apagada y sus endpoints responden 503
+const S3_BUCKET = process.env.S3_BUCKET ?? "";
+const UPLOAD_URL_TTL = duration("UPLOAD_URL_TTL", "15m").seconds;
+const TRANSCRIBE_LANGUAGE = process.env.TRANSCRIBE_LANGUAGE || "es-US";
+if (!/^[a-z]{2}-[A-Z]{2}$/.test(TRANSCRIBE_LANGUAGE)) {
+  throw new Error(`TRANSCRIBE_LANGUAGE is invalid ("${TRANSCRIBE_LANGUAGE}"); use a code like es-US or es-ES`);
+}
+
 export const env = {
   PORT,
   NODE_ENV,
@@ -96,8 +106,12 @@ export const env = {
   GOOGLE_CLIENT_SECRET,
   GOOGLE_CALLBACK_URL,
   GOOGLE_ENABLED: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && GOOGLE_CALLBACK_URL),
-  AWS_REGION: process.env.AWS_REGION ?? "us-east-1",
-  // Se usan en entregas siguientes (archivos y resúmenes con IA)
-  S3_BUCKET: process.env.S3_BUCKET ?? "",
-  BEDROCK_MODEL_ID: process.env.BEDROCK_MODEL_ID ?? "",
+  AWS_REGION: process.env.AWS_REGION || "us-east-1",
+  S3_BUCKET,
+  AWS_ENABLED: Boolean(S3_BUCKET),
+  // En segundos: vigencia de la URL firmada para subir el audio
+  UPLOAD_URL_TTL,
+  TRANSCRIBE_LANGUAGE,
+  // Perfil de inferencia de Bedrock (Claude Haiku 4.5 en us-east-1 por defecto)
+  BEDROCK_MODEL_ID: process.env.BEDROCK_MODEL_ID || "us.anthropic.claude-haiku-4-5-20251001-v1:0",
 };

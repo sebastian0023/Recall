@@ -1,5 +1,53 @@
 <h1>Grabaciones</h1>
 
+{{#if canUpload}}
+  <form id="upload" class="card upload">
+    <h2>Subir grabación</h2>
+    <label for="upload-title">Título</label>
+    <input id="upload-title" name="title" required maxlength="200" placeholder="Reunión con el cliente">
+    <label for="upload-file">Audio (mp3, m4a, mp4, wav, flac, ogg, webm o amr)</label>
+    <input id="upload-file" name="file" type="file" required accept=".mp3,.m4a,.mp4,.wav,.flac,.ogg,.webm,.amr,audio/*">
+    <button type="submit">Subir y transcribir</button>
+    <p id="upload-status" class="muted" role="status"></p>
+  </form>
+  <script>
+    // 1) pide la URL firmada, 2) sube el audio directo a S3, 3) crea la grabación (y arranca la transcripción)
+    (() => {
+      const form = document.getElementById("upload");
+      const status = document.getElementById("upload-status");
+      const TYPES = { mp3: "audio/mpeg", m4a: "audio/mp4", mp4: "audio/mp4", wav: "audio/wav", flac: "audio/flac", ogg: "audio/ogg", webm: "audio/webm", amr: "audio/amr" };
+      const post = async (url, body) => {
+        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error?.message || "No se pudo completar la petición");
+        return json.data;
+      };
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = form.querySelector("button");
+        const file = document.getElementById("upload-file").files[0];
+        const ext = file.name.split(".").pop().toLowerCase();
+        const contentType = TYPES[ext];
+        if (!contentType) { status.textContent = "Formato no soportado"; return; }
+        button.disabled = true;
+        try {
+          status.textContent = "Preparando la subida…";
+          const upload = await post("/recordings/upload-url", { filename: file.name, contentType });
+          status.textContent = "Subiendo el audio a S3…";
+          const put = await fetch(upload.uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body: file });
+          if (!put.ok) throw new Error("S3 rechazó la subida (" + put.status + ")");
+          status.textContent = "Creando la grabación…";
+          const created = await post("/recordings/new", { title: document.getElementById("upload-title").value, s3Key: upload.s3Key });
+          window.location.href = created.redirect;
+        } catch (err) {
+          status.textContent = err.message;
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
+{{/if}}
+
 <form class="filters" method="get" action="/recordings">
   <label for="status">Estado</label>
   <select id="status" name="status" onchange="this.form.submit()">

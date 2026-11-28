@@ -1,5 +1,6 @@
 import type { TranscriptSegment } from "../models/transcription.model.js";
 
+// Forma (la parte que se usa) del JSON que Amazon Transcribe deja en S3
 interface TranscribeItem {
     type: "pronunciation" | "punctuation";
     start_time?: string;
@@ -8,9 +9,17 @@ interface TranscribeItem {
     alternatives: { content: string }[];
 }
 
-export function parseTranscribeOutput(json: any): { fullText: string; segments: TranscriptSegment[] } {
-    const fullText: string = json.results.transcripts[0]?.transcript ?? "";
-    const items: TranscribeItem[] = json.results.items;
+export interface TranscribeOutput {
+    results: {
+        transcripts: { transcript: string }[];
+        items: TranscribeItem[];
+    };
+}
+
+// Agrupa las palabras en segmentos por hablante: un segmento nuevo cada vez que cambia quien habla
+export function parseTranscribeOutput(json: TranscribeOutput): { fullText: string; segments: TranscriptSegment[] } {
+    const fullText = json.results.transcripts[0]?.transcript ?? "";
+    const items = json.results.items ?? [];
 
     const segments: TranscriptSegment[] = [];
     let current: TranscriptSegment | null = null;

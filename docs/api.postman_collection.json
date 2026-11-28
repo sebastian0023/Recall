@@ -2987,14 +2987,17 @@
           }
         },
         {
-          "name": "Procesar grabación",
+          "name": "Procesar grabación sin audio en S3 (400 o 503 sin AWS)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status 202\", () => pm.response.to.have.status(202));"
+                  "// La s3Key de esta grabación no salió de /recordings/upload-url: con AWS configurado responde 400;",
+                  "// sin S3_BUCKET (como en CI) la integración está apagada y responde 503",
+                  "pm.test(\"Status 400 o 503\", () => pm.expect(pm.response.code).to.be.oneOf([400, 503]));",
+                  "pm.test(\"Trae mensaje de error\", () => pm.expect(pm.response.json().error.message).to.be.a(\"string\"));"
                 ]
               }
             }

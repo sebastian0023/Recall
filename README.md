@@ -89,7 +89,12 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `VERIFY_TOKEN_TTL` | Vigencia del enlace de verificación de correo, con el mismo formato que `JWT_EXPIRES_IN`. Por defecto `24h` |
 | `RESET_TOKEN_TTL` | Vigencia del enlace para recuperar la contraseña. Por defecto `1h` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Login con Google (opcional). Sin ellas el botón no aparece. Ver [Login con Google](#login-con-google) |
-| `AWS_*`, `S3_BUCKET`, `BEDROCK_MODEL_ID` | Reservadas para entregas siguientes |
+| `AWS_REGION` | Región de S3, Transcribe y Bedrock. Por defecto `us-east-1` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credenciales de AWS. Si se dejan vacías, el SDK usa `~/.aws/credentials` (`aws configure`) o el rol de la instancia |
+| `S3_BUCKET` | Bucket privado donde se guarda el audio y el JSON de Transcribe. **Sin él la integración con AWS queda apagada** (subir, procesar y resumir responden 503). Ver [Audio, transcripción y resúmenes con IA](#audio-transcripción-y-resúmenes-con-ia-aws) |
+| `UPLOAD_URL_TTL` | Vigencia de la URL firmada para subir el audio, mismo formato que `JWT_EXPIRES_IN`. Por defecto `15m` |
+| `TRANSCRIBE_LANGUAGE` | Idioma del audio para Amazon Transcribe. Por defecto `es-US` |
+| `BEDROCK_MODEL_ID` | Modelo de Bedrock para los resúmenes. Por defecto `us.anthropic.claude-haiku-4-5-20251001-v1:0` (Claude Haiku 4.5) |
 
 > Todas las rutas del API, excepto `/health`, `register` y `login`, exigen `Authorization: Bearer <token>`. Ver [Roles y permisos](#roles-y-permisos).
 
@@ -164,6 +169,37 @@ curl localhost:3000/api/v1/recordings -H "Authorization: Bearer $TOKEN"
 
 En las vistas, entra en <http://localhost:3000/login> con cualquiera de esos correos. La sesión se guarda en una cookie `httpOnly`.
 
+## Audio, transcripción y resúmenes con IA (AWS)
+
+El audio se guarda en **Amazon S3**, se transcribe con **Amazon Transcribe** (con identificación de hablantes) y los resúmenes los genera **Claude Haiku 4.5 en Amazon Bedrock**, con el SDK oficial de Anthropic (`@anthropic-ai/bedrock-sdk`). Todo vive en [src/lib/aws.ts](src/lib/aws.ts), [src/lib/storage.ts](src/lib/storage.ts), [src/services/transcription.service.ts](src/services/transcription.service.ts) y [src/services/summary.service.ts](src/services/summary.service.ts).
+
+**Flujo por el API** (todas las acciones exigen correo verificado):
+
+1. `POST /recordings/upload-url` con `{ "filename": "reunion.mp3", "contentType": "audio/mpeg" }` → devuelve `uploadUrl` (URL firmada, vence en `UPLOAD_URL_TTL`) y `s3Key` (`recordings/<userId>/<uuid>.mp3`).
+2. `PUT <uploadUrl>` con el archivo como body y el **mismo** `Content-Type`. El audio va directo del cliente a S3; no pasa por el API.
+3. `POST /recordings` con `{ "title": "...", "s3Key": "<la de arriba>" }` → grabación en `UPLOADED`.
+4. `POST /recordings/:id/process` → lanza el trabajo de Transcribe y responde **202** con la grabación en `PROCESSING`. El API sondea el trabajo cada 15 s en segundo plano (y lo retoma si se reinicia); al terminar guarda la transcripción con sus segmentos por hablante y pasa la grabación a `DONE`, o a `FAILED` con `errorMessage`. `GET /recordings/:id` también consulta el trabajo, así que siempre devuelve el estado al día.
+5. `POST /recordings/:id/summarize` con `{ "template": "MEETING" }` (`MEETING`, `CLASS` o `INTERVIEW`) → manda la transcripción a Bedrock con el prompt de la plantilla ([src/lib/prompt.ts](src/lib/prompt.ts)), guarda el resumen (201) y envía el correo "Tu resumen está listo".
+
+```bash
+# Con $TOKEN de un usuario verificado
+UP=$(curl -s localhost:3000/api/v1/recordings/upload-url -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"filename":"reunion.mp3","contentType":"audio/mpeg"}')
+curl -X PUT -H 'Content-Type: audio/mpeg' --data-binary @reunion.mp3 "$(echo "$UP" | jq -r .data.uploadUrl)"
+ID=$(curl -s localhost:3000/api/v1/recordings -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"title\":\"Reunión\",\"s3Key\":\"$(echo "$UP" | jq -r .data.s3Key)\"}" | jq -r .data.id)
+curl -X POST localhost:3000/api/v1/recordings/$ID/process -H "Authorization: Bearer $TOKEN"
+# …espera a que GET /recordings/$ID diga DONE…
+curl -X POST localhost:3000/api/v1/recordings/$ID/summarize -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"template":"MEETING"}'
+```
+
+**Desde las vistas** es lo mismo con botones: en `/recordings` el formulario "Subir grabación" sube el audio a S3 y arranca la transcripción; el detalle se recarga solo mientras está en `PROCESSING` y, al terminar, ofrece "Generar resumen con IA" con la plantilla elegida.
+
+**Reglas.** Solo se transcribe audio subido con `upload-url` para el dueño de la grabación (la `s3Key` debe estar bajo `recordings/<userId del dueño>/`). Formatos: mp3, mp4, m4a, wav, flac, ogg, webm y amr. Una grabación en `PROCESSING` o que ya tiene transcripción responde 409 a `process`; sin transcripción, `summarize` responde 409. Si Bedrock falla responde 502 (o 503 si está saturado). Al borrar una grabación también se borran de S3 su audio y el JSON de Transcribe.
+
+**Infraestructura.** El bucket (`recall-audio-dev`, `us-east-1`) es privado (Block Public Access), cifrado con SSE-S3 y tiene CORS que permite `PUT` desde `http://localhost:3000`; para otro dominio hay que agregarlo al CORS del bucket. El usuario de AWS necesita `s3:PutObject`, `s3:GetObject` y `s3:DeleteObject` sobre el bucket, `transcribe:StartTranscriptionJob` y `transcribe:GetTranscriptionJob`, y `bedrock:InvokeModel` sobre el perfil de inferencia. Claude Haiku 5.5 no está disponible en la cuenta todavía; cuando lo esté basta con cambiar `BEDROCK_MODEL_ID`.
+
 ## Correo
 
 El API manda correos con [nodemailer](https://nodemailer.com). En desarrollo se usa **Mailpit**, un servidor SMTP de pruebas que no necesita cuenta y guarda los correos para verlos en el navegador.
@@ -199,7 +235,7 @@ Al registrarse (por `POST /auth/register` o por la vista `/register`) el usuario
 - **Reenviar:** `POST /auth/resend-verification` (con sesión) invalida el enlace anterior y manda uno nuevo. Si el correo **ya está verificado responde 200 sin enviar nada** (`Email already verified`). En las vistas, el aviso amarillo de arriba trae el botón "Reenviar enlace".
 - **Google:** los usuarios que entran con Google quedan verificados, porque Google ya exige `email_verified`.
 
-**Qué puede hacer un usuario sin verificar.** Iniciar sesión, leer y editar sus datos, y ver, editar y borrar sus grabaciones. **No puede subir ni procesar audio** (`POST /recordings` y `POST /recordings/:id/process`): el middleware `requireVerifiedEmail` ([src/middlewares/authorize.ts](src/middlewares/authorize.ts)) responde 403:
+**Qué puede hacer un usuario sin verificar.** Iniciar sesión, leer y editar sus datos, y ver, editar y borrar sus grabaciones. **No puede subir ni procesar audio** (`POST /recordings/upload-url`, `POST /recordings`, `POST /recordings/:id/process` y `POST /recordings/:id/summarize`): el middleware `requireVerifiedEmail` ([src/middlewares/authorize.ts](src/middlewares/authorize.ts)) responde 403:
 
 ```json
 { "error": { "message": "Verifica tu correo para realizar esta acción", "code": "EMAIL_NOT_VERIFIED", "requestId": "…" } }
@@ -315,7 +351,9 @@ Hechas con Handlebars ([express-handlebars](https://github.com/express-handlebar
 | --- | --- |
 | `GET /` | Inicio: conteo de cada tabla y últimas grabaciones |
 | `GET /recordings` | Listado de grabaciones con su usuario, estado, duración y número de resúmenes; filtro por estado (`?status=DONE`) |
-| `GET /recordings/:id` | Detalle: datos de la grabación, usuario, transcripción por hablante y resúmenes |
+| `GET /recordings/:id` | Detalle: datos de la grabación, usuario, transcripción por hablante y resúmenes. Botones "Transcribir" y "Generar resumen con IA"; se recarga sola mientras está en `PROCESSING` |
+| `POST /recordings/upload-url`, `POST /recordings/new` | Los usa el formulario "Subir grabación" de `/recordings` (URL firmada y crear + transcribir) |
+| `POST /recordings/:id/process`, `POST /recordings/:id/summarize` | Botones del detalle |
 | `GET /users` | Listado de usuarios con su número de grabaciones (solo administradores) |
 | `GET /register` · `POST /register` | Crear cuenta (nombre, correo y contraseña). Siempre crea un `USER`, inicia la sesión y redirige a `/`. Muestra errores por campo y 409 si el correo ya existe |
 | `GET /login` · `POST /login` · `POST /logout` | Inicio y cierre de sesión de las vistas (con botón de Google si está configurado) |
@@ -430,7 +468,9 @@ Prefijo `/api/v1` (excepto `/health`).
 | Recordings | `POST /recordings` | 201; 403 `EMAIL_NOT_VERIFIED` si el correo no está verificado; 404 si el `userId` no existe |
 | Recordings | `PATCH /recordings/:id` | 200; 404 |
 | Recordings | `DELETE /recordings/:id` | 204 (borra dependientes); 404 |
-| Recordings | `POST /recordings/:id/process` | 202 grabación `PROCESSING`; 403 `EMAIL_NOT_VERIFIED` |
+| Recordings | `POST /recordings/upload-url` | 201 `uploadUrl` y `s3Key`; 400 formato no soportado; 403 `EMAIL_NOT_VERIFIED`; 503 sin AWS |
+| Recordings | `POST /recordings/:id/process` | 202 grabación `PROCESSING` (Amazon Transcribe); 400 `s3Key` ajena o formato; 409 ya en proceso, ya transcrita o audio no subido; 403 `EMAIL_NOT_VERIFIED`; 503 sin AWS |
+| Recordings | `POST /recordings/:id/summarize` | 201 resumen generado con Claude en Bedrock (manda el correo); 409 sin transcripción; 422; 502/503 si Bedrock falla |
 | Transcriptions | `GET /transcriptions` | 200 lista |
 | Transcriptions | `GET /transcriptions/:id` | 200; 404; 400 |
 | Transcriptions | `POST /transcriptions` | 201; 404 si no existe la grabación; 409 si ya tiene transcripción |

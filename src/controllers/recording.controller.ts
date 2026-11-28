@@ -1,23 +1,36 @@
-import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
+import { env } from "../config/env.js";
 import { ApiError } from "../lib/apiError.js";
+import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
+import { belongsTo, createUploadUrl as signUploadUrl, deleteObjects, listKeys, transcriptPrefix } from "../lib/storage.js";
 import type { CreateRecordInput, RecordingStatus, UpdateRecordInput } from "../models/recording.model.js";
+import type { SummaryTemplate } from "../models/summary.model.js";
 import { toPublicUser } from "../models/user.model.js";
+import { notifySummaryReady } from "./summary.controller.js";
+import { generateSummary } from "../services/summary.service.js";
+import { startTranscription, syncTranscription } from "../services/transcription.service.js";
+
+const RECORDING_DETAIL = {
+    user: true,
+    transcription: true,
+    summaries: { orderBy: { createdAt: "asc" } },
+} as const;
 
 async function findRecordingOr404(id: string, req: Request) {
-    const recording = await prisma.recording.findUnique({
-        where: { id },
-        include: {
-            user: true,
-            transcription: true,
-            summaries: { orderBy: { createdAt: "asc" } },
-        },
-    });
+    const recording = await prisma.recording.findUnique({ where: { id }, include: RECORDING_DETAIL });
     if (!recording) throw new ApiError(404, "Recording not found");
     assertCanAccess(currentUser(req), recording.userId);
     return recording;
+}
+
+// Si la grabación sigue en PROCESSING, consulta a Transcribe antes de responder para devolver el estado al día
+async function findFreshRecordingOr404(id: string, req: Request) {
+    const recording = await findRecordingOr404(id, req);
+    if (recording.status !== "PROCESSING" || !env.AWS_ENABLED) return recording;
+    const finished = await syncTranscription(recording, req.log);
+    return finished ? findRecordingOr404(id, req) : recording;
 }
 
 // toPublicUser quita passwordHash del usuario relacionado (segunda capa; Prisma ya lo omite)
@@ -47,7 +60,7 @@ export async function getRecordings(req: Request, res: Response) {
 }
 
 export async function getRecordingById(req: Request, res: Response) {
-    const recording = await findRecordingOr404(req.params.id as string, req);
+    const recording = await findFreshRecordingOr404(req.params.id as string, req);
 
     res.status(200).json({
         data: toPublicRecording(recording),
@@ -66,7 +79,7 @@ export async function getRecordingSummaries(req: Request, res: Response) {
 }
 
 export async function getRecordingTranscription(req: Request, res: Response) {
-    const recording = await findRecordingOr404(req.params.id as string, req);
+    const recording = await findFreshRecordingOr404(req.params.id as string, req);
     if (!recording.transcription) throw new ApiError(404, "Transcription not found");
 
     res.status(200).json({
@@ -112,9 +125,10 @@ export async function updateRecording(req: Request, res: Response) {
 
 // Política de borrado: borrado físico en cascada hecho en el código (sin triggers ni ON DELETE CASCADE).
 // Se eliminan summaries y transcription de la grabación y luego la grabación, todo en una transacción.
+// El audio y el JSON de Transcribe se borran de S3 después; si falla, la grabación ya no existe y solo queda un warn
 export async function deleteRecording(req: Request, res: Response) {
     const id = req.params.id as string;
-    await findRecordingOr404(id, req);
+    const recording = await findRecordingOr404(id, req);
 
     await prisma.$transaction([
         prisma.summary.deleteMany({ where: { recordingId: id } }),
@@ -122,21 +136,60 @@ export async function deleteRecording(req: Request, res: Response) {
         prisma.recording.delete({ where: { id } }),
     ]);
 
+    // Solo se borra audio subido con upload-url para el dueño (nunca una llave ajena que alguien escribió a mano)
+    if (env.AWS_ENABLED) {
+        try {
+            const keys = await listKeys(transcriptPrefix(id));
+            if (belongsTo(recording.s3Key, recording.userId)) keys.push(recording.s3Key);
+            await deleteObjects(keys);
+        } catch (err) {
+            req.log.warn({ err, recordingId: id }, "Could not delete S3 objects");
+        }
+    }
+
     res.status(204).send();
 }
 
-// Mientras no exista la integración con Amazon Transcribe solo se marca la grabación como en proceso
-export async function processRecording(req: Request, res: Response) {
-    const id = req.params.id as string;
-    await findRecordingOr404(id, req);
+// Paso 1 para subir audio: devuelve una URL firmada para hacer PUT del archivo directo a S3 y la s3Key que luego
+// se manda en POST /recordings. La llave queda bajo recordings/<userId>/ del usuario que la pide
+export async function createUploadUrl(req: Request, res: Response) {
+    assertAwsEnabled();
+    const { filename, contentType } = req.body as { filename: string; contentType: string };
+    const upload = await signUploadUrl(currentUser(req).id, filename, contentType);
 
-    const recording = await prisma.recording.update({
-        where: { id },
-        data: { status: "PROCESSING", transcribeJobId: `job-${randomUUID()}`, errorMessage: null },
+    res.status(201).json({
+        data: { ...upload, method: "PUT", headers: { "Content-Type": contentType } },
+        message: "Upload URL created",
     });
+}
+
+// Lanza la transcripción con Amazon Transcribe. Responde 202 de inmediato; la grabación pasa a DONE (con su
+// transcripción) o a FAILED cuando el trabajo termina. GET /recordings/:id devuelve el estado al día
+export async function processRecording(req: Request, res: Response) {
+    const recording = await findRecordingOr404(req.params.id as string, req);
+    assertAwsEnabled();
+    const updated = await startTranscription(recording, Boolean(recording.transcription), req.log);
 
     res.status(202).json({
-        data: recording,
+        data: updated,
         message: "Recording processing started",
+    });
+}
+
+// Genera un resumen con Claude (Amazon Bedrock) a partir de la transcripción, lo guarda y avisa al dueño por correo
+export async function summarizeRecording(req: Request, res: Response) {
+    const { template } = req.body as { template: SummaryTemplate };
+    const recording = await findFreshRecordingOr404(req.params.id as string, req);
+    assertAwsEnabled();
+    if (!recording.transcription) throw new ApiError(409, "Recording has no transcription yet");
+
+    const content = await generateSummary(recording.transcription, template, req.log);
+    const summary = await prisma.summary.create({ data: { recordingId: recording.id, template, content } });
+
+    await notifySummaryReady(recording, summary, req.log);
+
+    res.status(201).json({
+        data: summary,
+        message: "Summary generated",
     });
 }
