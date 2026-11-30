@@ -49,7 +49,7 @@ export const logger = pino(
 );
 
 // Query params que llevan secretos (enlaces de verificación y recuperación, callback de Google)
-const SECRET_PARAMS = new Set(["token", "code", "state"]);
+const SECRET_PARAMS = new Set(["token", "code", "state", "signature", "x-amz-signature", "x-amz-credential", "x-amz-security-token"]);
 
 // Oculta el valor de esos params en la URL que se escribe en el log: /verify-email?token=[Redacted]
 export function maskUrl(url: string): string {

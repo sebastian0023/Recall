@@ -40,7 +40,7 @@ export default tseslint.config(
   },
   {
     // Los scripts (seed) sí pueden escribir en la consola
-    files: ["prisma/**"],
+    files: ["prisma/**", "scripts/**"],
     rules: { "no-console": "off" },
   },
   {

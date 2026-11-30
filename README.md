@@ -116,13 +116,14 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `npm run db:deploy` | `prisma migrate deploy` (aplica migraciones existentes) |
 | `npm run db:migrate` | `prisma migrate dev` (crea una migración nueva en desarrollo) |
 | `npm run db:generate` | `prisma generate` |
-| `npm run seed` | `tsx prisma/seed.ts` (limpia y carga los datos de prueba) |
+| `npm run seed` | `tsx prisma/seed.ts` (limpia y carga los datos de prueba, con sus archivos) |
+| `npm run socket:demo` | `tsx scripts/socket-demo.ts`: cliente de Socket.IO de consola para ver los eventos en vivo (ver [Probar el tiempo real](#probar-el-tiempo-real)) |
 | `npm run lint` | ESLint sobre todo el proyecto (`npm run lint:fix` corrige lo automático) |
 | `npm run typecheck` | `tsc --noEmit` |
 
 ## Datos de prueba (seed)
 
-`npm run seed` ([prisma/seed.ts](prisma/seed.ts)) borra el contenido de las 5 tablas y vuelve a cargar los mismos registros dentro de una transacción. Se puede correr las veces que sea sin errores ni duplicados.
+`npm run seed` ([prisma/seed.ts](prisma/seed.ts)) borra el contenido de las tablas y vuelve a cargar los mismos registros dentro de una transacción. Se puede correr las veces que sea sin errores ni duplicados.
 
 | Entidad | Registros | Notas |
 | --- | --- | --- |
@@ -130,8 +131,11 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `Recording` | 8 | Repartidas entre 5 usuarios y con los 4 estados (`UPLOADED`, `PROCESSING`, `DONE`, `FAILED`) |
 | `Transcription` | 5 | Una por cada grabación `DONE`, con segmentos por hablante |
 | `Summary` | 6 | De las 3 plantillas; una grabación tiene 2 resúmenes |
+| `FileAsset` | 4 | Avatar de Sebastián y de Emilio, y audio en "Clase de Cálculo" (Mariana, `UPLOADED`, lista para procesar) y en "Clase de Bases de Datos" (Sebastián) |
 
-Los ids son fijos y fáciles de reconocer (`11111111-…-000000000001` = user 1, `22222222-…` = recordings, `33333333-…` = transcriptions, `44444444-…` = summaries), así la colección de Postman funciona justo después del seed.
+**Archivos de ejemplo.** Están en [seed/assets/](seed/assets): dos avatares PNG (menos de 2 KB) y un audio WAV corto con voz en español (14 s, 459 KB). El seed los sube con [storage.service](src/services/storage.service.ts), así que funciona con `STORAGE_DRIVER=local` y con `s3`, y crea sus `FileAsset` con llaves `avatars/<userId>/<uuid>.png` y `recordings/<userId>/<uuid>.wav`. Antes borra del almacenamiento los archivos que tenían los `FileAsset` anteriores. Con `STORAGE_DRIVER=s3` sin `S3_BUCKET` carga todo lo demás y avisa que omitió los archivos.
+
+Los ids son fijos y fáciles de reconocer (`11111111-…-000000000001` = user 1, `22222222-…` = recordings, `33333333-…` = transcriptions, `44444444-…` = summaries, `55555555-…` = files), así la colección de Postman funciona justo después del seed.
 
 ## Roles y permisos
 
@@ -351,7 +355,28 @@ socket.on("connect_error", (err) => console.log(err.message, err.data?.code));
 
 Desde las vistas no hace falta mandar el token: el navegador ya manda la cookie `recall_session`.
 
-**Logs.** Cada conexión y desconexión queda en `info` con `userId` y `socketId` ("Socket connected" / "Socket disconnected"); un rechazo queda en `warn` con el motivo ("Missing token", "Invalid token", "Token expired", "User not registered"). El token nunca se escribe en el log.
+**Logs.** Cada conexión y desconexión queda en `info` con `userId` y `socketId` ("Socket connected" / "Socket disconnected"); un rechazo queda en `warn` con el motivo ("Missing token", "Invalid token", "Token expired", "User not registered"). El token nunca se escribe en el log, y la firma de las URLs firmadas (`signature`, `X-Amz-Signature`) sale como `[Redacted]` en el log de peticiones.
+
+### Probar el tiempo real
+
+[scripts/socket-demo.ts](scripts/socket-demo.ts) inicia sesión con un usuario del seed, se conecta con el token, hace `recording:join` y escribe en la consola cada evento que llega.
+
+```bash
+npm run socket:demo
+npm run socket:demo -- --email sebastian@recall.app --recording 22222222-2222-4222-8222-000000000001
+npm run socket:demo -- --no-token
+npm run socket:demo -- --bad-token
+```
+
+Por defecto entra como Mariana a "Clase de Cálculo" (`22222222-…-000000000007`, que el seed deja con audio). Con el demo abierto, en otra terminal o en Postman sube un audio, procesa la grabación o crea un resumen, y en la consola aparecen `recording:file`, `recording:status` (`PROCESSING` → `DONE`) y `summary:created`. `--no-token` y `--bad-token` muestran el `connect_error` con `code: UNAUTHORIZED`; `--email ana.lopez@recall.app` muestra el `FORBIDDEN` de `recording:join` con una grabación ajena. `--url` cambia la dirección del API (por defecto `APP_URL`).
+
+```
+[20:51:00] Sesión iniciada como Mariana Torres (USER)
+[20:51:00] Conectado (socket mMxuAJIqnZtmAcM4AAAB)
+[20:51:00] recording:join 22222222-2222-4222-8222-000000000007 → {"ok":true}
+[20:51:04] recording:file {"recordingId":"22222222-2222-4222-8222-000000000007","action":"replaced"}
+[20:51:04] summary:created {"recordingId":"22222222-2222-4222-8222-000000000007","summaryId":"b35a05fc-…","template":"CLASS"}
+```
 
 ### Eventos y rooms
 
@@ -504,7 +529,9 @@ El nivel se cambia con `LOG_LEVEL` en el `.env` (por defecto `info`); por ejempl
 
 [docs/api.postman_collection.json](docs/api.postman_collection.json): en Postman, **Import** → selecciona el archivo.
 
-- Carpetas por módulo: Health, Auth, Users, Recordings, Transcriptions, Summaries, Permisos y Errores generales, más una carpeta por cada flujo de correo (ver abajo). En total son **129 peticiones**.
+- Carpetas por módulo: Health, Auth, Users, Recordings, Servicio de terceros, Transcriptions, Summaries, Permisos, Archivos y Errores generales, más una carpeta por cada flujo de correo (ver abajo). En total son **173 peticiones**.
+- **Archivos:** sube, reemplaza, consulta (el archivo dentro de la grabación, del usuario y de `/auth/me`), descarga (302 a la URL firmada y el archivo con su `Content-Type` y `Content-Disposition`), elimina y comprueba el 404 después, para el audio y para el avatar. Errores: muy grande (413), tipo no permitido (422), `.exe` renombrado a `.png` (422), sin archivo o en otro campo (400), sin sesión (401) y archivo ajeno (403). Los archivos de prueba están en [docs/postman-files/](docs/postman-files): en Postman elige esa carpeta como *working directory* (Settings → General) y con newman usa `--working-dir`. Necesita `STORAGE_DRIVER=local` o S3 configurado.
+- **Servicio de terceros:** `process`, `summarize` y la subida directa a S3 con sus errores. Sin AWS (como en el CI) aceptan 503 `EXTERNAL_SERVICE_UNAVAILABLE`; con AWS, el 201/202 o el error del servicio.
 - **Verificación de correo, Recuperar contraseña y Correo del proyecto (resumen listo):** el token solo viaja en el correo, así que estas carpetas **necesitan Mailpit** (`docker compose up -d`) y lo leen por su API (variable `{{mailpitUrl}}`, por defecto `http://localhost:8025`). Registran un usuario nuevo, leen su correo, usan el enlace y comprueban los casos de error: token inexistente, token ya usado, enlace anterior invalidado por un reenvío, `forgot-password` con correo inexistente (mismo 200 genérico), contraseña débil, la contraseña anterior que deja de servir, y la acción sin verificar (403 `EMAIL_NOT_VERIFIED`, con Laura del seed). El usuario que crean se borra al final de la carpeta Recuperar contraseña. El token expirado no se puede probar en la colección: pon `VERIFY_TOKEN_TTL=5s`, pide un enlace, espera y ábrelo (responde 400 `Token expired`).
 - Las peticiones usan el token de `{{adminToken}}`; la carpeta Permisos prueba 401 y 403 con `{{userToken}}`. Las dos variables se llenan solas: las peticiones de login de la carpeta Auth guardan el `accessToken` del admin (`adminToken`) y de Ana López (`userToken`), así que hay que correr la carpeta Auth antes que las demás (Run collection ya lo hace en orden).
 - Al menos una petición por endpoint, más los casos de error: cuerpo inválido, id inexistente, id mal formado, duplicado (409), JSON mal formado y ruta inexistente.
@@ -515,8 +542,10 @@ El nivel se cambia con `LOG_LEVEL` en el `.env` (por defecto `info`); por ejempl
 - Cada petición trae pruebas del status esperado. Para correr toda la colección en orden: **Run collection** en Postman, o desde la terminal:
 
 ```bash
-npx newman run docs/api.postman_collection.json
+npx newman run docs/api.postman_collection.json --working-dir docs/postman-files
 ```
+
+El CI corre la colección con `STORAGE_DRIVER=local`, así la carpeta Archivos pasa sin credenciales de AWS.
 
 ## Vistas
 
@@ -560,6 +589,7 @@ recall-api/
 ├── .github/workflows/        # CI/CD: ci, sonarqube, docker
 ├── docs/
 │   ├── api.postman_collection.json
+│   ├── postman-files/        # archivos de prueba de la carpeta Archivos (newman --working-dir)
 │   ├── aws/                  # política IAM mínima y CORS del bucket
 │   ├── documentacion.md      # fuente editable del documento (Markdown PDF)
 │   └── img/                  # logo, diagramas y evidencias del documento
@@ -567,6 +597,8 @@ recall-api/
 │   ├── schema.prisma         # esquema de la base de datos
 │   ├── migrations/           # migraciones versionadas
 │   └── seed.ts               # datos de prueba (npm run seed)
+├── scripts/                  # socket-demo.ts (npm run socket:demo)
+├── seed/assets/              # avatares y audio de ejemplo que sube el seed
 ├── public/                   # CSS de las vistas y js/recording-live.js (Socket.IO en el detalle)
 ├── views/                    # plantillas Handlebars (layouts/, recordings/, users/, login, register)
 ├── src/

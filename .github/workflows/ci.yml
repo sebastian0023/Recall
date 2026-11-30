@@ -18,6 +18,7 @@ env:
   DATABASE_URL: postgresql://recall:recall@localhost:5432/recall
   JWT_SECRET: ci-only-secret-not-for-production-0123456789abcdef
   JWT_EXPIRES_IN: 1h
+  STORAGE_DRIVER: local
 
 jobs:
   lint:
@@ -113,7 +114,7 @@ jobs:
           exit 1
 
       - name: Colección de Postman (newman)
-        run: npx --yes newman@6 run docs/api.postman_collection.json --env-var baseUrl=http://localhost:3000
+        run: npx --yes newman@6 run docs/api.postman_collection.json --working-dir docs/postman-files --env-var baseUrl=http://localhost:3000
 
       - name: Vistas responden con datos
         run: |
