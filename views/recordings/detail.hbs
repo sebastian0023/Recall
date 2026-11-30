@@ -1,7 +1,14 @@
 <p><a href="/recordings">← Grabaciones</a></p>
 
+{{#if processing}}<meta http-equiv="refresh" content="10">{{/if}}
 <h1>{{recording.title}}</h1>
-<p>{{> status status=recording.status}}</p>
+<p>{{> status status=recording.status}}{{#if processing}} <span class="muted">· Transcribiendo con Amazon Transcribe… la página se actualiza cada 10 s</span>{{/if}}</p>
+
+{{#if canProcess}}
+  <form class="actions" method="post" action="/recordings/{{recording.id}}/process">
+    <button type="submit">Transcribir</button>
+  </form>
+{{/if}}
 
 <dl class="meta">
   <dt>Usuario</dt><dd>{{recording.user.name}} <span class="muted">({{recording.user.email}})</span></dd>
@@ -33,7 +40,16 @@
   <p class="empty">Esta grabación todavía no tiene transcripción.</p>
 {{/with}}
 
-<h2>Resúmenes ({{recording.summaries.length}})</h2>
+<h2 id="summaries">Resúmenes ({{recording.summaries.length}})</h2>
+{{#if canSummarize}}
+  <form class="actions" method="post" action="/recordings/{{recording.id}}/summarize" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Generando…';">
+    <label for="template">Generar resumen con IA</label>
+    <select id="template" name="template">
+      {{#each templates}}<option value="{{value}}">{{label}}</option>{{/each}}
+    </select>
+    <button type="submit">Generar</button>
+  </form>
+{{/if}}
 {{#if recording.summaries.length}}
   {{#each recording.summaries}}
     <article class="card">

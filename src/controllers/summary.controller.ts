@@ -45,7 +45,7 @@ export async function getSummaryById(req: Request, res: Response) {
 // Avisa al DUEÑO de la grabación (no a quien hace la petición: si un admin crea el resumen, le llega al dueño).
 // Solo a correos verificados, para no escribirle a alguien que no confirmó que la dirección es suya.
 // El resumen ya está creado: si el correo falla no cambia la respuesta (el servicio deja un warn)
-async function notifySummaryReady(
+export async function notifySummaryReady(
     recording: { id: string; title: string; user: { id: string; email: string; name: string; emailVerified: boolean } },
     summary: { template: string; content: string },
     log: Logger,

@@ -1,12 +1,20 @@
 import type { NextFunction, Request, Response } from "express";
 import { env } from "../config/env.js";
 import { ApiError } from "../lib/apiError.js";
+import { TEMPLATE_LABELS } from "../lib/labels.js";
+import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
+import { createUploadUrl } from "../lib/storage.js";
 import { prisma } from "../lib/prisma.js";
 import { SESSION_COOKIE, setSessionCookie } from "../middlewares/auth.js";
 import type { RecordingStatus } from "../models/recording.model.js";
+import type { SummaryTemplate } from "../models/summary.model.js";
 import { signToken } from "../lib/token.js";
 import { forgotPasswordBody, loginBody, registerBody, resetPasswordBody, verifyEmailBody } from "../schemas/auth.schema.js";
+import { createRecordingBody, summarizeBody, uploadUrlBody } from "../schemas/recording.schema.js";
+import { generateSummary } from "../services/summary.service.js";
+import { startTranscription, syncTranscription } from "../services/transcription.service.js";
+import { notifySummaryReady } from "./summary.controller.js";
 import {
     authenticate,
     createUser,
@@ -33,6 +41,9 @@ const NOTICES: Record<string, string> = {
     verification_sent: "Te mandamos un enlace de verificación. Revisa tu correo.",
     already_verified: "Tu correo ya estaba verificado.",
     password_reset: "Contraseña actualizada. Ya puedes iniciar sesión con la nueva.",
+    processing_started: "Transcripción iniciada. Esta página se actualiza sola hasta que termine.",
+    upload_not_processed: "La grabación se creó, pero no se pudo iniciar la transcripción. Inténtalo con el botón «Transcribir».",
+    summary_ready: "Resumen generado.",
 };
 
 // Deja el texto del aviso en res.locals.notice para que lo pinte el layout
@@ -252,25 +263,99 @@ export async function recordingList(req: Request, res: Response) {
 
     res.render("recordings/list", {
         title: "Grabaciones",
+        canUpload: env.AWS_ENABLED && user.emailVerified,
         recordings,
         statuses: STATUSES.map((value) => ({ value, selected: value === status })),
         status,
     });
 }
 
-export async function recordingDetail(req: Request, res: Response) {
-    const recording = await prisma.recording.findUnique({
-        where: { id: req.params.id as string },
-        include: {
-            user: true,
-            transcription: true,
-            summaries: { orderBy: { createdAt: "asc" } },
-        },
-    });
+const RECORDING_DETAIL = {
+    user: true,
+    transcription: true,
+    summaries: { orderBy: { createdAt: "asc" } },
+} as const;
+
+async function findViewRecording(req: Request) {
+    const id = req.params.id as string;
+    const recording = await prisma.recording.findUnique({ where: { id }, include: RECORDING_DETAIL });
     if (!recording) throw new ApiError(404, "La grabación no existe");
     assertCanAccess(currentUser(req), recording.userId);
+    return recording;
+}
 
-    res.render("recordings/detail", { title: recording.title, recording });
+export async function recordingDetail(req: Request, res: Response) {
+    let recording = await findViewRecording(req);
+    // Mientras se transcribe, cada visita consulta a Transcribe; la plantilla recarga la página cada 10 s
+    if (recording.status === "PROCESSING" && env.AWS_ENABLED && (await syncTranscription(recording, req.log))) {
+        recording = await findViewRecording(req);
+    }
+
+    const user = currentUser(req);
+    const canAct = env.AWS_ENABLED && user.emailVerified;
+    res.render("recordings/detail", {
+        title: recording.title,
+        recording,
+        processing: recording.status === "PROCESSING",
+        canProcess: canAct && !recording.transcription && recording.status !== "PROCESSING",
+        canSummarize: canAct && Boolean(recording.transcription),
+        templates: Object.entries(TEMPLATE_LABELS).map(([value, label]) => ({ value, label })),
+    });
+}
+
+// Formulario "Subir grabación": el navegador pide la URL firmada aquí (con la cookie de sesión), sube el audio
+// directo a S3 y después llama a recordingCreateView. Responde JSON porque lo usa el script de la vista
+export async function recordingUploadUrlView(req: Request, res: Response) {
+    assertAwsEnabled();
+    const input = uploadUrlBody.safeParse(req.body ?? {});
+    if (!input.success) {
+        res.status(400).json({ error: { message: "Formato de audio no soportado (usa mp3, m4a, mp4, wav, flac, ogg, webm o amr)" } });
+        return;
+    }
+    res.status(201).json({ data: await createUploadUrl(currentUser(req).id, input.data.filename, input.data.contentType) });
+}
+
+// Crea la grabación con el audio ya subido y lanza la transcripción de una vez
+export async function recordingCreateView(req: Request, res: Response) {
+    assertAwsEnabled();
+    const input = createRecordingBody.pick({ title: true, s3Key: true }).safeParse(req.body ?? {});
+    if (!input.success) {
+        res.status(400).json({ error: { message: "Escribe un título (máximo 200 caracteres)" } });
+        return;
+    }
+
+    const user = currentUser(req);
+    const recording = await prisma.recording.create({ data: { userId: user.id, ...input.data } });
+    let notice = "processing_started";
+    try {
+        await startTranscription(recording, false, req.log);
+    } catch (err) {
+        req.log.warn({ err, recordingId: recording.id }, "Could not start transcription after upload");
+        notice = "upload_not_processed";
+    }
+    res.status(201).json({ data: { id: recording.id, redirect: `/recordings/${recording.id}?notice=${notice}` } });
+}
+
+export async function recordingProcessView(req: Request, res: Response) {
+    assertAwsEnabled();
+    const recording = await findViewRecording(req);
+    await startTranscription(recording, Boolean(recording.transcription), req.log);
+    res.redirect(`/recordings/${recording.id}?notice=processing_started`);
+}
+
+export async function recordingSummarizeView(req: Request, res: Response) {
+    assertAwsEnabled();
+    const input = summarizeBody.safeParse(req.body ?? {});
+    if (!input.success) throw new ApiError(400, "Elige una plantilla válida");
+
+    const recording = await findViewRecording(req);
+    if (!recording.transcription) throw new ApiError(409, "La grabación todavía no tiene transcripción");
+
+    const template: SummaryTemplate = input.data.template;
+    const content = await generateSummary(recording.transcription, template, req.log);
+    const summary = await prisma.summary.create({ data: { recordingId: recording.id, template, content } });
+    await notifySummaryReady(recording, summary, req.log);
+    res.redirect(`/recordings/${recording.id}?notice=summary_ready#summaries`);
 }
 
 export async function userList(_req: Request, res: Response) {

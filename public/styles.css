@@ -75,3 +75,10 @@ tbody tr:last-child td { border-bottom: 0; }
 .login .google-btn:hover { border-color: #98a2b3; }
 .login .switch { margin: 16px 0 0; text-align: center; font-size: 0.9rem; }
 .login .error-list { margin: 0 0 8px; padding-left: 20px; }
+
+/* Subir grabación y acciones de la vista de detalle */
+.upload { display: flex; flex-direction: column; gap: 6px; max-width: 480px; }
+.upload h2 { margin: 0 0 4px; font-size: 1.1rem; }
+.upload input { padding: 6px; }
+.upload button, .actions button { padding: 6px 14px; cursor: pointer; align-self: flex-start; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 16px; }

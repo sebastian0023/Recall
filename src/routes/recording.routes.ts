@@ -1,19 +1,27 @@
 import { Router } from "express";
 import {
     createRecording,
+    createUploadUrl,
     deleteRecording,
     getRecordingById,
     getRecordings,
     getRecordingSummaries,
     getRecordingTranscription,
     processRecording,
+    summarizeRecording,
     updateRecording,
 } from "../controllers/recording.controller.js";
 import { requireAuth } from "../middlewares/auth.js";
 import { requireVerifiedEmail } from "../middlewares/authorize.js";
 import { validate } from "../middlewares/validate.js";
 import { idParams } from "../schemas/common.schema.js";
-import { createRecordingBody, listRecordingsQuery, updateRecordingBody } from "../schemas/recording.schema.js";
+import {
+    createRecordingBody,
+    listRecordingsQuery,
+    summarizeBody,
+    updateRecordingBody,
+    uploadUrlBody,
+} from "../schemas/recording.schema.js";
 
 const router = Router();
 
@@ -43,6 +51,40 @@ router.use(requireAuth);
  *       403: { $ref: "#/components/responses/Forbidden" }
  */
 router.get("/", validate({ query: listRecordingsQuery }), getRecordings);
+/**
+ * @openapi
+ * /recordings/upload-url:
+ *   post:
+ *     tags: [Recordings]
+ *     operationId: createRecordingUploadUrl
+ *     summary: "Pide una URL firmada para subir el audio a S3"
+ *     description: |
+ *       Exige tener el **correo verificado**. Es el primer paso para crear una grabación con audio real:
+ *
+ *       1. `POST /recordings/upload-url` con el nombre del archivo y su tipo → devuelve `uploadUrl` y `s3Key`.
+ *       2. `PUT <uploadUrl>` con el archivo como body y el **mismo** `Content-Type` (va directo a S3, no pasa por el API). La URL vence en `expiresIn` segundos.
+ *       3. `POST /recordings` con `title` y esa `s3Key`.
+ *       4. `POST /recordings/{id}/process` para transcribir.
+ *
+ *       La llave queda bajo `recordings/<tu userId>/`. Formatos: mp3, mp4, m4a, wav, flac, ogg, webm y amr. Responde 503 si AWS no está configurado.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { $ref: "#/components/schemas/UploadUrlInput" }
+ *     responses:
+ *       201:
+ *         description: "URL creada (`message: Upload URL created`)"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/UploadUrlEnvelope" }
+ *       400: { $ref: "#/components/responses/BadRequest" }
+ *       401: { $ref: "#/components/responses/Unauthorized" }
+ *       403: { $ref: "#/components/responses/RecordingForbidden" }
+ *       503: { $ref: "#/components/responses/AwsDisabled" }
+ */
+router.post("/upload-url", requireVerifiedEmail, validate({ body: uploadUrlBody }), createUploadUrl);
 /**
  * @openapi
  * /recordings/{id}:
@@ -199,17 +241,19 @@ router.delete("/:id", validate({ params: idParams }), deleteRecording);
  *   post:
  *     tags: [Recordings]
  *     operationId: processRecording
- *     summary: "Inicia el procesamiento de una grabación"
+ *     summary: "Transcribe una grabación con Amazon Transcribe"
  *     description: |
  *       Dueño o `ADMIN`. Exige tener el **correo verificado**: si no, responde 403 con `code: EMAIL_NOT_VERIFIED`.
  *
- *       Marca la grabación como `PROCESSING` y guarda un `transcribeJobId`; la transcripción real llega en una entrega posterior.
+ *       Lanza un trabajo de Amazon Transcribe (idioma `TRANSCRIBE_LANGUAGE`, con identificación de hasta 10 hablantes) sobre el audio en `s3Key` y deja la grabación en `PROCESSING`. Responde **202 sin esperar**: el API sondea el trabajo en segundo plano y, al terminar, guarda la transcripción (texto y segmentos por hablante) y pasa la grabación a `DONE`, o a `FAILED` con `errorMessage`. `GET /recordings/{id}` también consulta el trabajo, así que devuelve el estado al día.
+ *
+ *       Requisitos: el audio se subió con `POST /recordings/upload-url` (la `s3Key` está bajo `recordings/<userId del dueño>/`), ya está en S3 y la grabación no tiene transcripción ni está en proceso. Responde 503 si AWS no está configurado.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - $ref: "#/components/parameters/IdPath"
  *     responses:
  *       202:
- *         description: "Procesamiento iniciado: la grabación queda en `PROCESSING` (`message: Recording processing started`)"
+ *         description: "Transcripción iniciada: la grabación queda en `PROCESSING` (`message: Recording processing started`)"
  *         content:
  *           application/json:
  *             schema: { $ref: "#/components/schemas/RecordingEnvelope" }
@@ -217,7 +261,70 @@ router.delete("/:id", validate({ params: idParams }), deleteRecording);
  *       401: { $ref: "#/components/responses/Unauthorized" }
  *       403: { $ref: "#/components/responses/RecordingForbidden" }
  *       404: { $ref: "#/components/responses/NotFound" }
+ *       409:
+ *         description: "Ya está en proceso, ya tiene transcripción o el audio todavía no está en S3"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/Error" }
+ *             example: { error: { message: "Recording is already being processed", requestId: 3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3 } }
+ *       503: { $ref: "#/components/responses/AwsDisabled" }
  */
 router.post("/:id/process", requireVerifiedEmail, validate({ params: idParams }), processRecording);
+/**
+ * @openapi
+ * /recordings/{id}/summarize:
+ *   post:
+ *     tags: [Recordings]
+ *     operationId: summarizeRecording
+ *     summary: "Genera un resumen con IA (Claude en Amazon Bedrock)"
+ *     description: |
+ *       Dueño o `ADMIN`. Exige tener el **correo verificado**.
+ *
+ *       Manda la transcripción (con hablantes y tiempos) a Claude Haiku en Amazon Bedrock (`BEDROCK_MODEL_ID`) con el prompt de la plantilla elegida, guarda el resumen y **envía el correo "Tu resumen está listo"** al dueño (si su correo está verificado). Se pueden generar varios resúmenes por grabación, uno por llamada.
+ *
+ *       Responde 409 si la grabación todavía no tiene transcripción, 422 si es demasiado larga o el modelo se niega, 502/503 si Bedrock falla y 503 si AWS no está configurado.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: "#/components/parameters/IdPath"
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { $ref: "#/components/schemas/SummarizeInput" }
+ *     responses:
+ *       201:
+ *         description: "Resumen generado y guardado (`message: Summary generated`)"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/SummaryEnvelope" }
+ *       400: { $ref: "#/components/responses/BadRequest" }
+ *       401: { $ref: "#/components/responses/Unauthorized" }
+ *       403: { $ref: "#/components/responses/RecordingForbidden" }
+ *       404: { $ref: "#/components/responses/NotFound" }
+ *       409:
+ *         description: "La grabación todavía no tiene transcripción"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/Error" }
+ *             example: { error: { message: "Recording has no transcription yet", requestId: 3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3 } }
+ *       422:
+ *         description: "La transcripción es demasiado larga o el modelo se negó a resumirla"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/Error" }
+ *       502:
+ *         description: "Bedrock falló o devolvió un resumen vacío"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/Error" }
+ *             example: { error: { message: "AI service is unavailable", requestId: 3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3 } }
+ *       503: { $ref: "#/components/responses/AwsDisabled" }
+ */
+router.post(
+    "/:id/summarize",
+    requireVerifiedEmail,
+    validate({ params: idParams, body: summarizeBody }),
+    summarizeRecording,
+);
 
 export default router;

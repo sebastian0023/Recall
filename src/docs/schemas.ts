@@ -263,6 +263,37 @@ export const schemas = {
             errorMessage: { type: "string", maxLength: 1000, nullable: true, example: null },
         },
     },
+    UploadUrlInput: {
+        type: "object",
+        required: ["filename", "contentType"],
+        additionalProperties: false,
+        properties: {
+            filename: { type: "string", minLength: 1, maxLength: 255, description: "Nombre del archivo; solo importa la extensión", example: "reunion.mp3" },
+            contentType: {
+                type: "string",
+                enum: ["audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/wav", "audio/x-wav", "audio/wave", "audio/flac", "audio/x-flac", "audio/ogg", "audio/webm", "audio/amr", "video/mp4", "video/webm"],
+                description: "El PUT a S3 debe mandar exactamente este Content-Type",
+                example: "audio/mpeg",
+            },
+        },
+    },
+    UploadUrl: {
+        type: "object",
+        required: ["uploadUrl", "s3Key", "expiresIn", "method", "headers"],
+        properties: {
+            uploadUrl: { type: "string", format: "uri", example: "https://recall-audio-dev.s3.us-east-1.amazonaws.com/recordings/11111111-1111-4111-8111-000000000002/6f1c2a0e-8a43-4c1e-9d55-1d2b3c4d5e6f.mp3?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900&X-Amz-Signature=abc123" },
+            s3Key: { type: "string", example: "recordings/11111111-1111-4111-8111-000000000002/6f1c2a0e-8a43-4c1e-9d55-1d2b3c4d5e6f.mp3" },
+            expiresIn: { type: "integer", description: "Segundos de vigencia de la URL", example: 900 },
+            method: { type: "string", enum: ["PUT"] },
+            headers: { type: "object", additionalProperties: { type: "string" }, example: { "Content-Type": "audio/mpeg" } },
+        },
+    },
+    SummarizeInput: {
+        type: "object",
+        required: ["template"],
+        additionalProperties: false,
+        properties: { template: { $ref: "#/components/schemas/SummaryTemplate" } },
+    },
     CreateTranscriptionInput: {
         type: "object",
         required: ["recordingId", "fullText"],
@@ -321,6 +352,7 @@ export const schemas = {
             TranscriptionListEnvelope: { type: "array", items: ref("TranscriptionListItem") },
             TranscriptionDetailEnvelope: ref("TranscriptionDetail"),
             SummaryEnvelope: ref("Summary"),
+            UploadUrlEnvelope: ref("UploadUrl"),
             SummaryListEnvelope: { type: "array", items: ref("SummaryListItem") },
             SummaryDetailEnvelope: ref("SummaryDetail"),
         }).map(([name, data]) => [name, envelope(data as object)]),
@@ -387,5 +419,6 @@ export const responses = {
         },
     },
     NotFound: errorResponse("El recurso no existe", "Resource not found"),
+    AwsDisabled: errorResponse("La integración con AWS no está configurada (falta S3_BUCKET)", "AWS integration is not configured (set S3_BUCKET)"),
     Conflict: errorResponse("Conflicto con el estado actual (duplicado o recursos relacionados)", "Resource already exists"),
 };
