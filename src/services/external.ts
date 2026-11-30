@@ -88,7 +88,7 @@ export function externalServiceError(service: ExternalService, status: 502 | 503
 }
 
 export function invalidResponse(service: ExternalService, operation: string, log: Logger, reason: string): ApiError {
-    log.error({ service, operation, reason }, "External service returned an invalid response");
+    log.error({ provider: service, operation, reason }, "External service returned an invalid response");
     return externalServiceError(service, 502);
 }
 
@@ -96,13 +96,13 @@ export async function callExternal<T>(service: ExternalService, operation: strin
     const started = performance.now();
     try {
         const result = await call();
-        log.debug({ service, operation, durationMs: Math.round(performance.now() - started) }, "External service call");
+        log.debug({ provider: service, operation, durationMs: Math.round(performance.now() - started) }, "External service call");
         return result;
     } catch (err) {
         const durationMs = Math.round(performance.now() - started);
         const { status, code, facts } = classifyExternalError(err);
         log.error(
-            { service, operation, durationMs, status, code, errorName: facts.name, errorCode: facts.code, httpStatus: facts.httpStatus },
+            { provider: service, operation, durationMs, status, code, errorName: facts.name, errorCode: facts.code, httpStatus: facts.httpStatus },
             "External service call failed",
         );
         throw externalServiceError(service, status);
