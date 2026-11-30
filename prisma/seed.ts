@@ -1,12 +1,17 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { env } from "../src/config/env.js";
 import { hashPassword } from "../src/lib/password.js";
 import { prisma } from "../src/lib/prisma.js";
 import type { Prisma } from "../src/generated/prisma/client.js";
+import { removeMany, save, storageDriver } from "../src/services/storage.service.js";
 
 const id = (d: string, n: number) => `${d.repeat(8)}-${d.repeat(4)}-4${d.repeat(3)}-8${d.repeat(3)}-${String(n).padStart(12, "0")}`;
 const USER = (n: number) => id("1", n);
 const REC = (n: number) => id("2", n);
 const TRANS = (n: number) => id("3", n);
 const SUM = (n: number) => id("4", n);
+const FILE = (n: number) => id("5", n);
 
 // Contraseña de todos los usuarios del seed (documentada en el README). Solo para desarrollo
 const SEED_PASSWORD = "Recall2026!";
@@ -107,8 +112,55 @@ const summaries: Prisma.SummaryCreateManyInput[] = [
     { id: SUM(6), recordingId: REC(5), template: "MEETING", content: "Acuerdos con el asesor:\n- Justificar el tamaño de la muestra.\n- Entregar el marco teórico corregido la próxima semana.\n- Enviar el cronograma actualizado." },
 ];
 
+const ASSETS_DIR = path.join(import.meta.dirname, "..", "seed", "assets");
+
+interface SeedFile {
+    id: string;
+    kind: "AVATAR" | "RECORDING_AUDIO";
+    asset: string;
+    originalName: string;
+    mimeType: string;
+    ownerId: string;
+    recordingId?: string;
+}
+
+const seedFiles: SeedFile[] = [
+    { id: FILE(1), kind: "AVATAR", asset: "avatar-sebastian.png", originalName: "sebastian.png", mimeType: "image/png", ownerId: USER(1) },
+    { id: FILE(2), kind: "AVATAR", asset: "avatar-emilio.png", originalName: "emilio.png", mimeType: "image/png", ownerId: USER(2) },
+    { id: FILE(3), kind: "RECORDING_AUDIO", asset: "clase-calculo.wav", originalName: "Clase de cálculo.wav", mimeType: "audio/wav", ownerId: USER(5), recordingId: REC(7) },
+    { id: FILE(4), kind: "RECORDING_AUDIO", asset: "clase-calculo.wav", originalName: "Normalización (fragmento).wav", mimeType: "audio/wav", ownerId: USER(1), recordingId: REC(1) },
+];
+
+function seedFileKey(file: SeedFile): string {
+    const extension = path.extname(file.asset).slice(1);
+    return file.kind === "AVATAR" ? `avatars/${file.ownerId}/${file.id}.${extension}` : `recordings/${file.ownerId}/${file.id}.${extension}`;
+}
+
+const storageReady = storageDriver === "local" || Boolean(env.S3_BUCKET);
+
+async function seedStoredFiles(): Promise<number> {
+    if (!storageReady) {
+        console.log("Archivos de ejemplo omitidos: usa STORAGE_DRIVER=local o configura S3_BUCKET para subirlos");
+        return 0;
+    }
+    for (const file of seedFiles) {
+        const body = await readFile(path.join(ASSETS_DIR, file.asset));
+        const key = seedFileKey(file);
+        await save({ key, body, contentType: file.mimeType });
+        await prisma.$transaction(async (tx) => {
+            await tx.fileAsset.create({
+                data: { id: file.id, key, kind: file.kind, originalName: file.originalName, mimeType: file.mimeType, sizeBytes: body.length, ownerId: file.ownerId },
+            });
+            if (file.recordingId) await tx.recording.update({ where: { id: file.recordingId }, data: { audioFileId: file.id, s3Key: key } });
+            else await tx.user.update({ where: { id: file.ownerId }, data: { avatarFileId: file.id } });
+        });
+    }
+    return seedFiles.length;
+}
+
 async function main() {
     const passwordHash = await hashPassword(SEED_PASSWORD);
+    const previousKeys = (await prisma.fileAsset.findMany({ select: { key: true } })).map((file) => file.key);
     await prisma.$transaction([
         prisma.authToken.deleteMany(),
         prisma.summary.deleteMany(),
@@ -123,9 +175,12 @@ async function main() {
         prisma.summary.createMany({ data: summaries }),
     ]);
 
+    if (storageReady && previousKeys.length) await removeMany(previousKeys).catch(() => undefined);
+    const files = await seedStoredFiles();
+
     console.log(
         `Seed listo: ${users.length} users, ${recordings.length} recordings, ` +
-            `${transcriptions.length} transcriptions, ${summaries.length} summaries`,
+            `${transcriptions.length} transcriptions, ${summaries.length} summaries, ${files} files (${env.STORAGE_DRIVER})`,
     );
 }
 

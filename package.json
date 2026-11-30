@@ -16,7 +16,8 @@
     "lint:fix": "eslint . --fix",
     "lint:report": "eslint . -f json -o eslint-report.json || true",
     "typecheck": "tsc --noEmit",
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts",
+    "socket:demo": "tsx scripts/socket-demo.ts"
   },
   "keywords": [],
   "author": "",
