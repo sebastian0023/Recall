@@ -92,6 +92,10 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `AWS_REGION` | Región de S3, Transcribe y Bedrock. Por defecto `us-east-1` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credenciales de AWS. Si se dejan vacías, el SDK usa `~/.aws/credentials` (`aws configure`) o el rol de la instancia |
 | `S3_BUCKET` | Bucket privado donde se guarda el audio y el JSON de Transcribe. **Sin él la integración con AWS queda apagada** (subir, procesar y resumir responden 503). Ver [Audio, transcripción y resúmenes con IA](#audio-transcripción-y-resúmenes-con-ia-aws) |
+| `STORAGE_DRIVER` | Dónde se guardan los archivos: `s3` (por defecto) o `local`. Ver [Almacenamiento de archivos](#almacenamiento-de-archivos) |
+| `LOCAL_STORAGE_DIR` | Carpeta del driver `local`. Por defecto `uploads` |
+| `FILE_URL_TTL` | Vigencia de las URLs firmadas para descargar archivos, mismo formato que `JWT_EXPIRES_IN`. Por defecto `5m` |
+| `CORS_ORIGINS` | Orígenes que pueden llamar al API desde un navegador, separados por coma. Por defecto `APP_URL` |
 | `UPLOAD_URL_TTL` | Vigencia de la URL firmada para subir el audio, mismo formato que `JWT_EXPIRES_IN`. Por defecto `15m` |
 | `TRANSCRIBE_LANGUAGE` | Idioma del audio para Amazon Transcribe. Por defecto `es-US` |
 | `BEDROCK_MODEL_ID` | Modelo de Bedrock para los resúmenes. Por defecto `us.anthropic.claude-haiku-4-5-20251001-v1:0` (Claude Haiku 4.5) |
@@ -174,7 +178,7 @@ En las vistas, entra en <http://localhost:3000/login> con cualquiera de esos cor
 
 ## Audio, transcripción y resúmenes con IA (AWS)
 
-El audio se guarda en **Amazon S3**, se transcribe con **Amazon Transcribe** (con identificación de hablantes) y los resúmenes los genera **Claude Haiku 4.5 en Amazon Bedrock**, con el SDK oficial de Anthropic (`@anthropic-ai/bedrock-sdk`). Las llamadas a Transcribe y Bedrock viven en sus clientes (ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock)); el audio en S3 está en [src/lib/storage.ts](src/lib/storage.ts).
+El audio se guarda en **Amazon S3**, se transcribe con **Amazon Transcribe** (con identificación de hablantes) y los resúmenes los genera **Claude Haiku 4.5 en Amazon Bedrock**, con el SDK oficial de Anthropic (`@anthropic-ai/bedrock-sdk`). Las llamadas a Transcribe y Bedrock viven en sus clientes (ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock)); el acceso a S3 está en [src/services/storage.service.ts](src/services/storage.service.ts) (ver [Almacenamiento de archivos](#almacenamiento-de-archivos)).
 
 **Flujo por el API** (todas las acciones exigen correo verificado):
 
@@ -200,6 +204,30 @@ curl -X POST localhost:3000/api/v1/recordings/$ID/summarize -H "Authorization: B
 **Desde las vistas** es lo mismo con botones: en `/recordings` el formulario "Subir grabación" sube el audio a S3 y arranca la transcripción; el detalle se recarga solo mientras está en `PROCESSING` y, al terminar, ofrece "Generar resumen con IA" con la plantilla elegida.
 
 **Reglas.** Solo se transcribe audio subido con `upload-url` para el dueño de la grabación (la `s3Key` debe estar bajo `recordings/<userId del dueño>/`). Formatos: mp3, mp4, m4a, wav, flac, ogg, webm y amr. Una grabación en `PROCESSING` o que ya tiene transcripción responde 409 a `process`; sin transcripción, `summarize` responde 409. Si Transcribe, Bedrock o S3 fallan responde 502, 503 o 504 con su `code` (ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock)). Al borrar una grabación también se borran de S3 su audio y el JSON de Transcribe.
+
+### Almacenamiento de archivos
+
+Todo el acceso a archivos pasa por un solo módulo, [src/services/storage.service.ts](src/services/storage.service.ts). Es el único lugar del código que crea un `S3Client`; el resto del API llama a `save`, `getUrl`, `getStream`, `remove`, `exists`, `readText` y `list` sin saber dónde quedan los archivos. Las llaves las arma el servidor (`recordings/<userId>/<uuid>.<ext>`), nunca se usa el nombre que manda el usuario.
+
+| Driver | `STORAGE_DRIVER` | Para qué | URL para descargar |
+|---|---|---|---|
+| Amazon S3 | `s3` (por defecto) | Desarrollo con AWS y producción | URL firmada de S3 que vence en `FILE_URL_TTL` |
+| Disco local | `local` | Desarrollo sin AWS y CI | `/storage/local/<llave>?expires=…&signature=…`, firmada con HMAC y que vence en `FILE_URL_TTL`; sin firma válida o vencida responde 403 |
+
+**Por qué S3.** El audio de una reunión pesa decenas de MB y no cabe en la base de datos ni en el disco de un contenedor que se reinicia. S3 lo guarda con durabilidad de 11 nueves, cobra por GB usado, deja el bucket totalmente privado y entrega URLs firmadas que vencen, así el archivo nunca queda público. Además, Amazon Transcribe lee el audio directo del bucket. El driver `local` existe para correr el API y el CI sin cuenta de AWS; con él la transcripción y la URL de subida directa responden 503 porque Transcribe solo lee de S3.
+
+**Crear el bucket privado paso a paso** (consola de AWS, región `us-east-1`):
+
+1. S3 → *Create bucket*, nombre `recall-audio-dev` (o el tuyo), región **us-east-1**.
+2. *Object Ownership*: **ACLs disabled**. *Block Public Access*: deja **las cuatro casillas marcadas**. El bucket nunca es público.
+3. *Default encryption*: **SSE-S3** (Amazon S3 managed keys). *Bucket Versioning*: desactivado.
+4. Crea el bucket. En *Permissions* → *CORS* pega [docs/aws/s3-cors.json](docs/aws/s3-cors.json) (cambia `AllowedOrigins` por los dominios del cliente).
+5. IAM → *Users* → *Create user* `recall-api-dev`, sin acceso a la consola. *Add permissions* → *Create inline policy* → JSON y pega [docs/aws/iam-policy.json](docs/aws/iam-policy.json), cambiando `<ACCOUNT_ID>` por tu número de cuenta y el bucket si usaste otro nombre. Son solo los permisos que usa el API.
+6. En el usuario, *Security credentials* → *Create access key* → *Application running outside AWS*. Copia las llaves a tu `.env` local (**nunca** al repositorio ni a un issue) y usa `STORAGE_DRIVER=s3` y `S3_BUCKET=recall-audio-dev`. Nunca uses las llaves del usuario root.
+
+**Sin AWS (desarrollo o CI).** Con `STORAGE_DRIVER=local` los archivos se guardan en `LOCAL_STORAGE_DIR` (por defecto `uploads/`, ignorada por git) y se sirven con URLs firmadas que vencen. Las llaves con `..` o rutas absolutas se rechazan.
+
+**CORS del API.** Solo los orígenes de `CORS_ORIGINS` pueden llamar al API desde un navegador (por defecto `APP_URL`); a otro origen no se le manda `Access-Control-Allow-Origin`.
 
 ### Servicio de terceros: Amazon Transcribe y Claude en Amazon Bedrock
 
@@ -441,6 +469,7 @@ recall-api/
 ├── .github/workflows/        # CI/CD: ci, sonarqube, docker
 ├── docs/
 │   ├── api.postman_collection.json
+│   ├── aws/                  # política IAM mínima y CORS del bucket
 │   ├── documentacion.md      # fuente editable del documento (Markdown PDF)
 │   └── img/                  # logo, diagramas y evidencias del documento
 ├── prisma/
@@ -459,7 +488,7 @@ recall-api/
 │   ├── schemas/              # esquemas zod de body, params y query por módulo
 │   ├── models/               # tipos TypeScript por entidad
 │   ├── controllers/          # lógica de cada endpoint (consultas con Prisma) + vistas
-│   ├── services/             # mail.service (nodemailer) y mail.templates (HTML y texto)
+│   ├── services/             # mail, storage (S3 o disco local), clientes de Transcribe y Bedrock
 │   └── routes/               # un Router por módulo + index.ts + view.routes.ts
 ├── docker-compose.yml
 ├── Dockerfile

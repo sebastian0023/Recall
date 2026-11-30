@@ -153,3 +153,5 @@ src/generated
 
 eslint-report.json
 .scannerwork
+
+uploads/

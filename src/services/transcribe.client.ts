@@ -1,9 +1,9 @@
 import { GetTranscriptionJobCommand, type LanguageCode, type MediaFormat, StartTranscriptionJobCommand, TranscribeClient } from "@aws-sdk/client-transcribe";
 import type { Logger } from "pino";
 import { env } from "../config/env.js";
-import { readObjectText } from "../lib/storage.js";
 import type { TranscriptSegment } from "../models/transcription.model.js";
 import { callExternal, invalidResponse } from "./external.js";
+import { readText } from "./storage.service.js";
 
 const client = new TranscribeClient({
     region: env.AWS_REGION,
@@ -100,7 +100,7 @@ export function parseTranscribeOutput(json: TranscribeOutput): { fullText: strin
 }
 
 export async function readResult(outputKey: string, log: Logger): Promise<{ fullText: string; segments: TranscriptSegment[] }> {
-    const raw = await callExternal("s3", "GetTranscriptResult", log, () => readObjectText(outputKey));
+    const raw = await readText(outputKey, log);
     let json: unknown;
     try {
         json = JSON.parse(raw);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AUDIO_EXTENSIONS, audioExtension } from "../lib/storage.js";
+import { AUDIO_EXTENSIONS, audioExtension } from "../lib/audio.js";
 import { atLeastOne, uuid } from "./common.schema.js";
 import { summaryTemplate } from "./summary.schema.js";
 

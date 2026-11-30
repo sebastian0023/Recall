@@ -4,7 +4,8 @@ import { ApiError } from "../lib/apiError.js";
 import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
-import { belongsTo, createUploadUrl as signUploadUrl, deleteObjects, listKeys, transcriptPrefix } from "../lib/storage.js";
+import { belongsTo, newAudioKey, transcriptPrefix } from "../lib/audio.js";
+import { createUploadUrl as signUploadUrl, list, removeMany, storageDriver } from "../services/storage.service.js";
 import type { CreateRecordInput, RecordingStatus, UpdateRecordInput } from "../models/recording.model.js";
 import type { SummaryTemplate } from "../models/summary.model.js";
 import { toPublicUser } from "../models/user.model.js";
@@ -137,13 +138,13 @@ export async function deleteRecording(req: Request, res: Response) {
     ]);
 
     // Solo se borra audio subido con upload-url para el dueño (nunca una llave ajena que alguien escribió a mano)
-    if (env.AWS_ENABLED) {
+    if (storageDriver === "local" || env.S3_BUCKET) {
         try {
-            const keys = await listKeys(transcriptPrefix(id));
+            const keys = await list(transcriptPrefix(id), req.log);
             if (belongsTo(recording.s3Key, recording.userId)) keys.push(recording.s3Key);
-            await deleteObjects(keys);
+            await removeMany(keys, req.log);
         } catch (err) {
-            req.log.warn({ err, recordingId: id }, "Could not delete S3 objects");
+            req.log.warn({ err, recordingId: id }, "Could not delete stored files");
         }
     }
 
@@ -153,12 +154,12 @@ export async function deleteRecording(req: Request, res: Response) {
 // Paso 1 para subir audio: devuelve una URL firmada para hacer PUT del archivo directo a S3 y la s3Key que luego
 // se manda en POST /recordings. La llave queda bajo recordings/<userId>/ del usuario que la pide
 export async function createUploadUrl(req: Request, res: Response) {
-    assertAwsEnabled();
     const { filename, contentType } = req.body as { filename: string; contentType: string };
-    const upload = await signUploadUrl(currentUser(req).id, filename, contentType);
+    const s3Key = newAudioKey(currentUser(req).id, filename);
+    const upload = await signUploadUrl(s3Key, contentType, req.log);
 
     res.status(201).json({
-        data: { ...upload, method: "PUT", headers: { "Content-Type": contentType } },
+        data: { uploadUrl: upload.uploadUrl, s3Key, expiresIn: upload.expiresIn, method: "PUT", headers: { "Content-Type": contentType } },
         message: "Upload URL created",
     });
 }

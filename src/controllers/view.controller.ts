@@ -4,7 +4,8 @@ import { ApiError } from "../lib/apiError.js";
 import { TEMPLATE_LABELS } from "../lib/labels.js";
 import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
-import { createUploadUrl } from "../lib/storage.js";
+import { newAudioKey } from "../lib/audio.js";
+import { createUploadUrl } from "../services/storage.service.js";
 import { prisma } from "../lib/prisma.js";
 import { SESSION_COOKIE, setSessionCookie } from "../middlewares/auth.js";
 import type { RecordingStatus } from "../models/recording.model.js";
@@ -312,7 +313,9 @@ export async function recordingUploadUrlView(req: Request, res: Response) {
         res.status(400).json({ error: { message: "Formato de audio no soportado (usa mp3, m4a, mp4, wav, flac, ogg, webm o amr)" } });
         return;
     }
-    res.status(201).json({ data: await createUploadUrl(currentUser(req).id, input.data.filename, input.data.contentType) });
+    const s3Key = newAudioKey(currentUser(req).id, input.data.filename);
+    const upload = await createUploadUrl(s3Key, input.data.contentType, req.log);
+    res.status(201).json({ data: { uploadUrl: upload.uploadUrl, s3Key, expiresIn: upload.expiresIn } });
 }
 
 // Crea la grabación con el audio ya subido y lanza la transcripción de una vez
