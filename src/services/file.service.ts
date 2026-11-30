@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import { env } from "../config/env.js";
 import { ApiError } from "../lib/apiError.js";
 import { audioPrefix, belongsTo } from "../lib/audio.js";
+import { appLink } from "../lib/appLink.js";
 import { prisma } from "../lib/prisma.js";
 import { type FileAsset, type FileKind, type PublicFile, toPublicFile } from "../models/file.model.js";
 import type { ValidatedUpload } from "../middlewares/upload.js";
@@ -27,9 +28,61 @@ export function newFileKey(kind: FileKind, ownerId: string, extension: string): 
     return `${prefix}${randomUUID()}.${extension}`;
 }
 
-export async function publicFileOf(file: FileAsset, log: Logger): Promise<PublicFile> {
-    const downloadName = file.kind === "RECORDING_AUDIO" ? file.originalName : undefined;
-    return toPublicFile(file, await getUrl(file.key, { downloadName }, log));
+export const audioUrl = (recordingId: string) => appLink(`/api/v1/recordings/${recordingId}/audio`);
+export const avatarUrl = (userId: string) => appLink(`/api/v1/users/${userId}/avatar`);
+
+export function publicAudio(recording: { id: string; audioFile?: FileAsset | null }): PublicFile | null {
+    return recording.audioFile ? toPublicFile(recording.audioFile, audioUrl(recording.id)) : null;
+}
+
+export function publicAvatar(user: { id: string; avatarFile?: FileAsset | null }): PublicFile | null {
+    return user.avatarFile ? toPublicFile(user.avatarFile, avatarUrl(user.id)) : null;
+}
+
+export function signedFileUrl(file: { key: string; originalName: string }, { download = false } = {}, log: Logger): Promise<string> {
+    return getUrl(file.key, { downloadName: file.originalName, inline: !download }, log);
+}
+
+interface RecordingAudioRef {
+    id: string;
+    userId: string;
+    status: string;
+    s3Key: string | null;
+    audioFile?: FileAsset | null;
+}
+
+export function recordingAudioOf(recording: RecordingAudioRef): { key: string; originalName: string; file: FileAsset | null } | null {
+    if (recording.audioFile) return { key: recording.audioFile.key, originalName: recording.audioFile.originalName, file: recording.audioFile };
+    if (recording.s3Key && belongsTo(recording.s3Key, recording.userId)) {
+        return { key: recording.s3Key, originalName: recording.s3Key.split("/").pop() ?? "audio", file: null };
+    }
+    return null;
+}
+
+export async function deleteRecordingAudio(recording: RecordingAudioRef, log: Logger) {
+    if (recording.status === "PROCESSING") throw new ApiError(409, "Recording is being processed; wait until it finishes to delete the audio");
+    const audio = recordingAudioOf(recording);
+    if (!audio) throw new ApiError(404, "Recording has no audio");
+
+    await prisma.$transaction([
+        prisma.recording.update({ where: { id: recording.id }, data: { audioFileId: null, s3Key: null } }),
+        ...(audio.file ? [prisma.fileAsset.delete({ where: { id: audio.file.id } })] : []),
+    ]);
+    await removeStoredFiles([audio.key], log, { recordingId: recording.id, fileId: audio.file?.id });
+    log.info({ recordingId: recording.id, fileId: audio.file?.id, kind: "RECORDING_AUDIO" }, "File deleted");
+}
+
+export async function deleteUserAvatar(userId: string, log: Logger) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, include: { avatarFile: true } });
+    if (!user) throw new ApiError(404, "User not found");
+    if (!user.avatarFile) throw new ApiError(404, "User has no avatar");
+
+    await prisma.$transaction([
+        prisma.user.update({ where: { id: userId }, data: { avatarFileId: null } }),
+        prisma.fileAsset.delete({ where: { id: user.avatarFile.id } }),
+    ]);
+    await removeStoredFiles([user.avatarFile.key], log, { userId, fileId: user.avatarFile.id });
+    log.info({ userId, fileId: user.avatarFile.id, kind: "AVATAR" }, "File deleted");
 }
 
 async function storeUpload(upload: ValidatedUpload, ownerId: string, log: Logger): Promise<string> {
@@ -115,4 +168,14 @@ export async function setUserAvatar(userId: string, upload: ValidatedUpload, log
     if (previous) log.info({ ...context, replacedFileId: previous.id }, "File replaced");
     else log.info(context, "File uploaded");
     return { file, replaced: Boolean(previous) };
+}
+
+export function withPublicAvatar<T extends { id: string; avatarFile?: FileAsset | null }>(user: T): Omit<T, "avatarFile"> & { avatar: PublicFile | null } {
+    const { avatarFile: _avatarFile, ...rest } = user;
+    return { ...rest, avatar: publicAvatar(user) };
+}
+
+export function withPublicAudio<T extends { id: string; audioFile?: FileAsset | null }>(recording: T): Omit<T, "audioFile"> & { audioFile: PublicFile | null } {
+    const { audioFile: _audioFile, ...rest } = recording;
+    return { ...rest, audioFile: publicAudio(recording) };
 }

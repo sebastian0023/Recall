@@ -3,6 +3,8 @@ import {
     createRecording,
     createUploadUrl,
     deleteRecording,
+    deleteRecordingAudioHandler,
+    getRecordingAudio,
     getRecordingById,
     getRecordings,
     getRecordingSummaries,
@@ -19,6 +21,7 @@ import { uploadSingle } from "../middlewares/upload.js";
 import { validate } from "../middlewares/validate.js";
 import { idParams } from "../schemas/common.schema.js";
 import {
+    audioQuery,
     createRecordingBody,
     listRecordingsQuery,
     summarizeBody,
@@ -275,6 +278,52 @@ router.delete("/:id", validate({ params: idParams }), deleteRecording);
  *       422: { $ref: "#/components/responses/InvalidFileType" }
  *       503: { $ref: "#/components/responses/ExternalServiceUnavailable" }
  */
+/**
+ * @openapi
+ * /recordings/{id}/audio:
+ *   get:
+ *     tags: [Recordings]
+ *     operationId: getRecordingAudio
+ *     summary: "Reproduce o descarga el audio de una grabación (privado)"
+ *     description: |
+ *       Dueño o `ADMIN`. El audio es **privado**: responde 302 a una URL firmada que vence en `FILE_URL_TTL` (5 min por defecto),
+ *       con el `Content-Type` del archivo y `Content-Disposition` `inline` (para el reproductor) o `attachment` con `?download=true`.
+ *       Nunca hay una URL pública permanente: sin la firma, S3 responde `AccessDenied`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: "#/components/parameters/IdPath"
+ *       - name: download
+ *         in: query
+ *         required: false
+ *         description: "true para descargarlo como archivo (attachment)"
+ *         schema: { type: string, enum: ["true", "false"] }
+ *     responses:
+ *       302: { $ref: "#/components/responses/FileRedirect" }
+ *       400: { $ref: "#/components/responses/BadRequest" }
+ *       401: { $ref: "#/components/responses/Unauthorized" }
+ *       403: { $ref: "#/components/responses/Forbidden" }
+ *       404: { $ref: "#/components/responses/NotFound" }
+ *       503: { $ref: "#/components/responses/ExternalServiceUnavailable" }
+ *   delete:
+ *     tags: [Recordings]
+ *     operationId: deleteRecordingAudio
+ *     summary: "Elimina el audio de una grabación"
+ *     description: |
+ *       Dueño o `ADMIN`. Borra el archivo del almacenamiento y su `FileAsset`; la grabación se queda sin audio (`s3Key` y `audioFile` en null).
+ *       Después, `GET /recordings/{id}/audio` responde 404. Con la grabación en `PROCESSING` responde 409.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: "#/components/parameters/IdPath"
+ *     responses:
+ *       204: { $ref: "#/components/responses/NoContent" }
+ *       400: { $ref: "#/components/responses/BadRequest" }
+ *       401: { $ref: "#/components/responses/Unauthorized" }
+ *       403: { $ref: "#/components/responses/Forbidden" }
+ *       404: { $ref: "#/components/responses/NotFound" }
+ *       409: { $ref: "#/components/responses/Conflict" }
+ */
+router.get("/:id/audio", validate({ params: idParams, query: audioQuery }), getRecordingAudio);
+router.delete("/:id/audio", validate({ params: idParams }), deleteRecordingAudioHandler);
 router.put(
     "/:id/audio",
     requireVerifiedEmail,

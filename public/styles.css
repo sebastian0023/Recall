@@ -17,6 +17,9 @@ code { font-size: 0.9em; background: #efefea; padding: 0 4px; border-radius: 4px
 .brand { font-weight: 700; font-size: 1.2rem; text-decoration: none; color: var(--text); }
 .topbar nav { display: flex; flex-wrap: wrap; gap: 16px; }
 .topbar nav a { text-decoration: none; }
+.user-chip { display: inline-flex; align-items: center; gap: 8px; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); }
+.player { width: 100%; max-width: 560px; }
 
 .container { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
 .footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 24px 16px; }

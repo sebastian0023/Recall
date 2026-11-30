@@ -261,6 +261,20 @@ curl -X PUT http://localhost:3000/api/v1/recordings/$ID/audio -H "Authorization:
 curl -X PUT http://localhost:3000/api/v1/users/$USER_ID/avatar -H "Authorization: Bearer $TOKEN" -F "avatar=@foto.png"
 ```
 
+### Consulta, descarga y eliminación de archivos
+
+Cada entidad trae su archivo con `{ id, originalName, mimeType, sizeBytes, url, createdAt }` (nunca la llave interna): `GET /recordings` y `GET /recordings/:id` traen `audioFile`, y `GET /users/:id` y `GET /auth/me` traen `avatar` (`null` si no tiene). La `url` es la ruta del API que sirve el archivo, no la del bucket.
+
+| Archivo | Acceso | Ruta | Por qué |
+| --- | --- | --- | --- |
+| Foto de perfil (`AVATAR`) | **Público**, sin sesión | `GET /users/:id/avatar` → 302 a una URL firmada corta (`Cache-Control: public, max-age=60`) | Se muestra en el encabezado y en cualquier `<img>`; no revela nada privado |
+| Audio de la grabación (`RECORDING_AUDIO`) | **Privado**: dueño o `ADMIN` (401 sin sesión, 403 si es de otro, 404 si no existe) | `GET /recordings/:id/audio` → 302 a una URL firmada de `FILE_URL_TTL` (`Cache-Control: private, no-store`) | Es la voz de una reunión o clase: nunca hay una URL pública permanente |
+
+- El bucket es privado en los dos casos: lo público es la **ruta** del avatar, no el objeto. Abrir la URL del objeto sin firma da `AccessDenied`, y la firma deja de servir después de `FILE_URL_TTL`.
+- El audio se manda con `Content-Disposition: inline` (para el reproductor) o `attachment` con `?download=true`, y con su `Content-Type`.
+- `DELETE /recordings/:id/audio` (dueño o `ADMIN`; 409 si está en `PROCESSING`) y `DELETE /users/:id/avatar` (el mismo usuario o `ADMIN`) borran el archivo del almacenamiento y su `FileAsset`; después el `GET` responde 404. Cada borrado deja un log `info` "File deleted" con `reqId` y `fileId`.
+- En las vistas, el encabezado muestra el avatar y el detalle de la grabación tiene un reproductor `<audio>` y un enlace de descarga. La vista usa `/recordings/:id/audio` con la cookie de sesión.
+
 ### Servicio de terceros: Amazon Transcribe y Claude en Amazon Bedrock
 
 **Cuál y para qué.** Recall consume dos servicios de AWS que le dan algo que no podría hacer solo: **Amazon Transcribe** convierte el audio en texto separado por hablante y **Claude Haiku 4.5 en Amazon Bedrock** genera el resumen con la plantilla elegida. El API no reenvía sus respuestas tal cual: valida el JSON de Transcribe, lo convierte en una `Transcription` con sus segmentos, y guarda el texto de Claude como un `Summary`.
@@ -605,6 +619,8 @@ Prefijo `/api/v1` (excepto `/health`).
 | Users | `GET /users/:id` | 200 usuario con sus grabaciones; 404; 400 |
 | Users | `PATCH /users/:id` | 200; 404; 409 si el correo ya existe |
 | Users | `DELETE /users/:id` | 204; 404; 409 si tiene grabaciones |
+| Users | `GET /users/:id/avatar` | 302 a la imagen (pública, sin sesión); 404 si no tiene |
+| Users | `DELETE /users/:id/avatar` | 204; 403; 404 si no tiene |
 | Users | `PUT /users/:id/avatar` | 201 foto subida o reemplazada (multipart, campo `avatar`); 400 `FILE_REQUIRED`; 403; 404; 413 `FILE_TOO_LARGE`; 422 `INVALID_FILE_TYPE` |
 | Recordings | `GET /recordings` | 200 lista |
 | Recordings | `GET /recordings/:id` | 200 con `user`, `transcription` y `summaries`; 404; 400 |
@@ -613,6 +629,8 @@ Prefijo `/api/v1` (excepto `/health`).
 | Recordings | `POST /recordings` | 201; 403 `EMAIL_NOT_VERIFIED` si el correo no está verificado; 404 si el `userId` no existe |
 | Recordings | `PATCH /recordings/:id` | 200; 404 |
 | Recordings | `DELETE /recordings/:id` | 204 (borra dependientes); 404 |
+| Recordings | `GET /recordings/:id/audio` | 302 a una URL firmada (`?download=true` para descargar); 401; 403; 404 si no tiene audio |
+| Recordings | `DELETE /recordings/:id/audio` | 204; 403; 404 si no tiene audio; 409 en `PROCESSING` |
 | Recordings | `PUT /recordings/:id/audio` | 201 audio subido o reemplazado (multipart, campo `audio`); 400 `FILE_REQUIRED`; 403; 404; 409 en `PROCESSING`; 413 `FILE_TOO_LARGE`; 422 `INVALID_FILE_TYPE` |
 | Recordings | `POST /recordings/upload-url` | 201 `uploadUrl` y `s3Key`; 400 formato no soportado; 403 `EMAIL_NOT_VERIFIED`; 503 sin AWS |
 | Recordings | `POST /recordings/:id/process` | 202 grabación `PROCESSING` (Amazon Transcribe); 400 `s3Key` ajena o formato; 409 ya en proceso, ya transcrita o audio no subido; 403 `EMAIL_NOT_VERIFIED`; 503 sin AWS |

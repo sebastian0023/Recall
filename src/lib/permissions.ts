@@ -8,6 +8,7 @@ export interface AuthUser {
     name: string;
     role: UserRole;
     emailVerified: boolean;
+    avatarFileId: string | null;
 }
 
 // requireAuth deja al usuario en req.user; sin él no hay sesión

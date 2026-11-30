@@ -3,7 +3,8 @@ import { ApiError } from "../lib/apiError.js";
 import { currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 import { toPublicUser, type UpdateUserInput } from "../models/user.model.js";
-import { publicFileOf, removeStoredFiles, setUserAvatar } from "../services/file.service.js";
+import { toPublicFile } from "../models/file.model.js";
+import { avatarUrl, deleteUserAvatar, removeStoredFiles, setUserAvatar, signedFileUrl, withPublicAvatar } from "../services/file.service.js";
 
 export async function getUsers(_req: Request, res: Response) {
     const users = await prisma.user.findMany({
@@ -20,12 +21,12 @@ export async function getUsers(_req: Request, res: Response) {
 export async function getUserById(req: Request, res: Response) {
     const user = await prisma.user.findUnique({
         where: { id: req.params.id as string },
-        include: { recordings: { orderBy: { createdAt: "desc" } } },
+        include: { recordings: { orderBy: { createdAt: "desc" } }, avatarFile: true },
     });
     if (!user) throw new ApiError(404, "User not found");
 
     res.status(200).json({
-        data: toPublicUser(user),
+        data: withPublicAvatar(toPublicUser(user)),
         message: "User found",
     });
 }
@@ -34,9 +35,24 @@ export async function uploadAvatar(req: Request, res: Response) {
     const { file, replaced } = await setUserAvatar(req.params.id as string, req.upload!, req.log);
 
     res.status(201).json({
-        data: await publicFileOf(file, req.log),
+        data: toPublicFile(file, avatarUrl(req.params.id as string)),
         message: replaced ? "Avatar replaced" : "Avatar uploaded",
     });
+}
+
+export async function getAvatar(req: Request, res: Response) {
+    const user = await prisma.user.findUnique({ where: { id: req.params.id as string }, select: { avatarFile: true } });
+    if (!user) throw new ApiError(404, "User not found");
+    if (!user.avatarFile) throw new ApiError(404, "User has no avatar");
+
+    const url = await signedFileUrl(user.avatarFile, {}, req.log);
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.redirect(302, url);
+}
+
+export async function deleteAvatar(req: Request, res: Response) {
+    await deleteUserAvatar(req.params.id as string, req.log);
+    res.status(204).send();
 }
 
 export async function updateUser(req: Request, res: Response) {

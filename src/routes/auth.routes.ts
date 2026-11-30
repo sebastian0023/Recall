@@ -107,7 +107,7 @@ router.post("/login", validate({ body: loginBody }), login);
  *               type: object
  *               required: [data, message]
  *               properties:
- *                 data: { $ref: "#/components/schemas/User" }
+ *                 data: { $ref: "#/components/schemas/UserWithAvatar" }
  *                 message: { type: string, example: Authenticated user }
  *       401: { $ref: "#/components/responses/Unauthorized" }
  */
