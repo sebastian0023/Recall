@@ -287,10 +287,10 @@ curl -X PUT http://localhost:3000/api/v1/users/$USER_ID/avatar -H "Authorization
 { "error": { "message": "Amazon Bedrock did not respond in time", "code": "EXTERNAL_SERVICE_TIMEOUT", "requestId": "…" } }
 ```
 
-Cada falla queda en el log (nivel `error`) con el `reqId` de la petición, el servicio, la operación, la duración y el nombre del error, **sin credenciales**:
+Cada falla queda en el log (nivel `error`) con el `reqId` de la petición, el servicio (`provider`: `transcribe`, `bedrock` o `s3`), la operación, la duración y el nombre del error, **sin credenciales**:
 
 ```
-ERROR: External service call failed {"reqId":"…","service":"bedrock","operation":"InvokeModel","durationMs":491,"status":504,"code":"EXTERNAL_SERVICE_TIMEOUT","errorName":"APIConnectionTimeoutError"}
+ERROR: External service call failed {"reqId":"…","provider":"bedrock","operation":"InvokeModel","durationMs":491,"status":504,"code":"EXTERNAL_SERVICE_TIMEOUT","errorName":"APIConnectionTimeoutError"}
 ```
 
 En el sondeo en segundo plano no hay petición: la línea lleva el `recordingId` en lugar del `reqId`, y la grabación sigue en `PROCESSING` para el siguiente intento.
@@ -314,7 +314,7 @@ En el sondeo en segundo plano no hay petición: la línea lleva el `recordingId`
 5. En tu `.env`: `AWS_REGION=us-east-1`, `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY` con las llaves del paso 4, `S3_BUCKET` con tu bucket y, si quieres, los tiempos límite. `BEDROCK_MODEL_ID` ya trae el perfil de Claude Haiku 4.5.
 6. Reinicia el API y sigue el flujo de arriba: subir el audio, `process`, esperar `DONE` y `summarize`. En la BD quedan la `Transcription` y el `Summary`.
 
-**Infraestructura.** El bucket (`recall-audio-dev`, `us-east-1`) es privado (Block Public Access), cifrado con SSE-S3 y tiene CORS que permite `PUT` desde `http://localhost:3000`; para otro dominio hay que agregarlo al CORS del bucket. El usuario de AWS necesita `s3:PutObject`, `s3:GetObject` y `s3:DeleteObject` sobre el bucket, `transcribe:StartTranscriptionJob` y `transcribe:GetTranscriptionJob`, y `bedrock:InvokeModel` sobre el perfil de inferencia. Claude Haiku 5.5 no está disponible en la cuenta todavía; cuando lo esté basta con cambiar `BEDROCK_MODEL_ID`.
+**Infraestructura.** El bucket (`recall-audio-dev`, `us-east-1`) es privado (Block Public Access), cifrado con SSE-S3 y tiene CORS que permite `PUT` desde `http://localhost:3000`; para otro dominio hay que agregarlo al CORS del bucket. El usuario de AWS necesita `s3:PutObject`, `s3:GetObject` y `s3:DeleteObject` sobre el bucket, `transcribe:StartTranscriptionJob` y `transcribe:GetTranscriptionJob`, y `bedrock:InvokeModel` sobre el perfil de inferencia **y** sobre el modelo base (`arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`): con solo el perfil, Bedrock responde acceso denegado. Es la política de `recall-api-dev`, en [docs/aws/iam-policy.json](docs/aws/iam-policy.json). Claude Haiku 5.5 no está disponible en la cuenta todavía; cuando lo esté basta con cambiar `BEDROCK_MODEL_ID`.
 
 ## Tiempo real (Socket.IO)
 
