@@ -60,13 +60,14 @@ export const schemas = {
     User: {
         type: "object",
         description: "Usuario público: nunca incluye la contraseña ni su hash.",
-        required: ["id", "email", "name", "role", "emailVerified", "createdAt", "updatedAt"],
+        required: ["id", "email", "name", "role", "emailVerified", "avatarFileId", "createdAt", "updatedAt"],
         properties: {
             id: uuid,
             email: { type: "string", format: "email", maxLength: 254, example: "ana.lopez@recall.app" },
             name: { type: "string", minLength: 1, maxLength: 100, example: "Ana López" },
             role: { $ref: "#/components/schemas/UserRole" },
             emailVerified: { type: "boolean", description: "true cuando el usuario confirmó su correo (o entró con Google)", example: true },
+            avatarFileId: { ...uuid, nullable: true, description: "FileAsset de la foto de perfil; null si no tiene", example: null },
             createdAt: timestamp,
             updatedAt: timestamp,
         },
@@ -85,12 +86,13 @@ export const schemas = {
 
     Recording: {
         type: "object",
-        required: ["id", "userId", "title", "s3Key", "durationSec", "status", "transcribeJobId", "errorMessage", "createdAt", "updatedAt"],
+        required: ["id", "userId", "title", "s3Key", "audioFileId", "durationSec", "status", "transcribeJobId", "errorMessage", "createdAt", "updatedAt"],
         properties: {
             id: { ...uuid, example: "22222222-2222-4222-8222-000000000001" },
             userId: uuid,
             title: { type: "string", minLength: 1, maxLength: 200, example: "Clase de Bases de Datos: normalización" },
-            s3Key: { type: "string", minLength: 1, maxLength: 500, example: "audio/seed/bd-normalizacion.mp3" },
+            s3Key: { type: "string", minLength: 1, maxLength: 500, nullable: true, description: "Llave del audio en el almacenamiento; null si la grabación todavía no tiene audio", example: "audio/seed/bd-normalizacion.mp3" },
+            audioFileId: { ...uuid, nullable: true, description: "FileAsset del audio subido por multipart; null si no tiene", example: null },
             durationSec: { type: "integer", minimum: 0, nullable: true, example: 3120 },
             status: { $ref: "#/components/schemas/RecordingStatus" },
             transcribeJobId: { type: "string", nullable: true, example: "job-seed-1" },
@@ -241,12 +243,12 @@ export const schemas = {
     },
     CreateRecordingInput: {
         type: "object",
-        required: ["title", "s3Key"],
+        required: ["title"],
         additionalProperties: false,
         properties: {
             userId: { ...uuid, description: "Dueño de la grabación. Si no se envía, es quien hace la petición. Solo un administrador puede poner el de otro usuario." },
             title: { type: "string", minLength: 1, maxLength: 200, example: "Reunión con el cliente" },
-            s3Key: { type: "string", minLength: 1, maxLength: 500, example: "audio/seed/reunion-cliente.mp3" },
+            s3Key: { type: "string", minLength: 1, maxLength: 500, description: "Opcional: la grabación se puede crear sin audio y recibirlo después", example: "audio/seed/reunion-cliente.mp3" },
             durationSec: { type: "integer", minimum: 0, nullable: true, example: 1800 },
         },
     },

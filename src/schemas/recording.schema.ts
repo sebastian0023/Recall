@@ -14,7 +14,7 @@ const durationSec = z.number({ error: "Must be a number" }).int("Must be an inte
 export const createRecordingBody = z.strictObject({
     userId: uuid.optional(),
     title,
-    s3Key,
+    s3Key: s3Key.optional(),
     durationSec: durationSec.nullish(),
 });
 

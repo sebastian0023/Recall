@@ -114,6 +114,8 @@ async function main() {
         prisma.summary.deleteMany(),
         prisma.transcription.deleteMany(),
         prisma.recording.deleteMany(),
+        prisma.user.updateMany({ data: { avatarFileId: null } }),
+        prisma.fileAsset.deleteMany(),
         prisma.user.deleteMany(),
         prisma.user.createMany({ data: users.map((user) => ({ ...user, passwordHash, emailVerified: user.emailVerified ?? true })) }),
         prisma.recording.createMany({ data: recordings }),
