@@ -12,9 +12,12 @@
 - **Datos de prueba** repetibles con `npm run seed` y **colección de Postman** con casos de error y de seguridad.
 - **Documentación interactiva** con Swagger (OpenAPI 3) en [`/docs`](http://localhost:3000/docs). Ver [Documentación del API](#documentación-del-api-swagger).
 - **Logs** con pino: una línea por petición con su id (`X-Request-Id`), errores con stack y sin contraseñas ni tokens. Ver [Logs](#logs).
+- **Servicio de terceros:** transcripción con Amazon Transcribe y resúmenes con Claude Haiku 4.5 en Amazon Bedrock, desde un solo módulo con tiempo límite y errores 502/503/504. Ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock).
+- **Archivos:** audio de la grabación (privado) y foto de perfil (pública), subidos con multer y validados por contenido, guardados en S3 o en disco local con URLs firmadas que vencen. Ver [Almacenamiento](#almacenamiento-de-archivos), [Subida](#subida-de-archivos-multipart) y [Descarga](#consulta-descarga-y-eliminación-de-archivos).
+- **Tiempo real** con Socket.IO en el mismo puerto, autenticado con el mismo token: el estado de la transcripción, los resúmenes nuevos y los cambios de audio llegan sin recargar. Ver [Tiempo real](#tiempo-real-socketio) y [Probar el tiempo real](#probar-el-tiempo-real).
 - **CI/CD** con GitHub Actions: ESLint, build, migraciones + seed + colección, SonarQube e imagen Docker.
 
-El documento del proyecto (versión 3) está en la raíz: [documentacion.pdf](documentacion.pdf). Su fuente editable es [docs/documentacion.md](docs/documentacion.md): para regenerar el PDF, abre el archivo en VS Code con la extensión **Markdown PDF** (`yzane.markdown-pdf`, recomendada en `.vscode/extensions.json`), haz clic derecho → *Markdown PDF: Export (pdf)* y reemplaza `documentacion.pdf` en la raíz con el resultado. El encabezado y el pie de página ya están configurados en `.vscode/settings.json`.
+El documento del proyecto (versión 5) está en la raíz: [documentacion.pdf](documentacion.pdf). Su fuente editable es [docs/documentacion.md](docs/documentacion.md): para regenerar el PDF, abre el archivo en VS Code con la extensión **Markdown PDF** (`yzane.markdown-pdf`, recomendada en `.vscode/extensions.json`), haz clic derecho → *Markdown PDF: Export (pdf)* y reemplaza `documentacion.pdf` en la raíz con el resultado. El encabezado y el pie de página ya están configurados en `.vscode/settings.json`.
 
 ## Stack
 
@@ -28,6 +31,9 @@ El documento del proyecto (versión 3) está en la raíz: [documentacion.pdf](do
 | ORM | Prisma 7 |
 | Autenticación | bcryptjs (contraseñas) + jsonwebtoken (JWT HS256) |
 | Logging | pino + pino-http (pino-pretty en desarrollo) |
+| Servicio de terceros | AWS SDK v3 (Amazon Transcribe) + `@anthropic-ai/bedrock-sdk` (Claude Haiku 4.5 en Amazon Bedrock) |
+| Archivos | multer (en memoria) + file-type; Amazon S3 o disco local (`STORAGE_DRIVER`) |
+| Tiempo real | Socket.IO (servidor) + socket.io-client (demo de consola) |
 | Documentación del API | OpenAPI 3 con swagger-jsdoc + swagger-ui-express |
 | Vistas | Handlebars (express-handlebars) |
 | Linter | ESLint + typescript-eslint |
@@ -50,12 +56,12 @@ npm run build && npm start
 ```
 
 1. `npm ci` instala las dependencias y genera el cliente de Prisma (`postinstall`).
-2. `cp .env.example .env` crea tu configuración. Los valores por defecto funcionan tal cual con el `docker-compose.yml` (incluye un `JWT_SECRET` de desarrollo; para un servidor real genera uno propio, ver [Variables de entorno](#variables-de-entorno)).
+2. `cp .env.example .env` crea tu configuración. Los valores por defecto funcionan tal cual con el `docker-compose.yml` (incluye un `JWT_SECRET` de desarrollo; para un servidor real genera uno propio, ver [Variables de entorno](#variables-de-entorno)). **Los archivos se guardan en Amazon S3** (`STORAGE_DRIVER=s3`, el valor de `.env.example`): llena `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `S3_BUCKET` siguiendo el paso a paso de [Almacenamiento](#almacenamiento-de-archivos) (bucket privado y usuario de IAM con permisos mínimos) y [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock) (Claude Haiku 4.5 en Bedrock). Con S3 nada se escribe en el disco del servidor. Sin las llaves, el seed avisa que omitió los archivos de ejemplo y los endpoints de archivos, transcripción y resúmenes responden 503; el resto del API funciona igual. **Solo para desarrollar sin cuenta de AWS** se puede usar `STORAGE_DRIVER=local` (carpeta `uploads/`, como en el CI): así subir, descargar y borrar archivos y el tiempo real funcionan, pero no la transcripción.
 3. `docker compose up -d` levanta PostgreSQL en el puerto `5432` (usuario, contraseña y base: `recall`) y Mailpit, el servidor de correo de pruebas (ver [Correo](#correo)). Espera unos segundos a que acepte conexiones antes del siguiente paso.
 4. `npx prisma migrate deploy` aplica las migraciones versionadas en `prisma/migrations`.
-5. `npm run seed` limpia la BD y carga los datos de prueba (ver [Datos de prueba](#datos-de-prueba-seed)).
+5. `npm run seed` limpia la BD y carga los datos de prueba, con dos avatares y un audio de ejemplo (ver [Datos de prueba](#datos-de-prueba-seed)).
 6. `npm run build && npm start` compila y arranca el API en el puerto `PORT` (por defecto `3000`). Al arrancar escribe en el log `Connected to the database. Recall API listening`.
-7. Abre <http://localhost:3000>: te lleva a `/login`. Entra con un usuario del seed (ver [Roles y permisos](#roles-y-permisos)) o crea una cuenta en `/register`. Para probar el API, abre la documentación interactiva en <http://localhost:3000/docs> o importa la colección de Postman.
+7. Abre <http://localhost:3000>: te lleva a `/login`. Entra con un usuario del seed (ver [Roles y permisos](#roles-y-permisos)) o crea una cuenta en `/register`. Para probar el API, abre la documentación interactiva en <http://localhost:3000/docs> o importa la colección de Postman. Para ver los eventos en vivo, en otra terminal corre `npm run socket:demo` (ver [Probar el tiempo real](#probar-el-tiempo-real)).
 
 Para desarrollo: `npm run dev` (recarga automática). Cada petición escribe una línea en la terminal (ver [Logs](#logs)).
 
@@ -92,7 +98,7 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `AWS_REGION` | Región de S3, Transcribe y Bedrock. Por defecto `us-east-1` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credenciales de AWS. Si se dejan vacías, el SDK usa `~/.aws/credentials` (`aws configure`) o el rol de la instancia |
 | `S3_BUCKET` | Bucket privado donde se guarda el audio y el JSON de Transcribe. **Sin él la integración con AWS queda apagada** (subir, procesar y resumir responden 503). Ver [Audio, transcripción y resúmenes con IA](#audio-transcripción-y-resúmenes-con-ia-aws) |
-| `STORAGE_DRIVER` | Dónde se guardan los archivos: `s3` (por defecto) o `local`. Ver [Almacenamiento de archivos](#almacenamiento-de-archivos) |
+| `STORAGE_DRIVER` | Dónde se guardan los archivos: `s3` (el valor de `.env.example` y el de por defecto; producción y evaluación) o `local` (solo para desarrollar sin AWS y para el CI). Ver [Almacenamiento de archivos](#almacenamiento-de-archivos) |
 | `LOCAL_STORAGE_DIR` | Carpeta del driver `local`. Por defecto `uploads` |
 | `FILE_URL_TTL` | Vigencia de las URLs firmadas para descargar archivos, mismo formato que `JWT_EXPIRES_IN`. Por defecto `5m` |
 | `MAX_AUDIO_BYTES`, `MAX_AVATAR_BYTES` | Tamaño máximo en bytes del audio (por defecto `26214400`, 25 MB) y del avatar (por defecto `2097152`, 2 MB). Ver [Subida de archivos](#subida-de-archivos-multipart) |

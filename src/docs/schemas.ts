@@ -505,7 +505,7 @@ const uploadBody = (kind: "RECORDING_AUDIO" | "AVATAR") => ({
             schema: {
                 type: "object",
                 required: [FILE_RULES[kind].field],
-                properties: { [FILE_RULES[kind].field]: { type: "string", format: "binary", description: describeRule(kind) } },
+                properties: { [FILE_RULES[kind].field]: { type: "string", format: "binary" } },
             },
         },
     },
