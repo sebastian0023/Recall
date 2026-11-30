@@ -467,8 +467,8 @@ Todo el acceso a archivos pasa por `src/services/storage.service.ts` (`save`, `g
 
 | Driver | Para qué | URL para descargar |
 | --- | --- | --- |
-| `s3` | Con AWS: el audio debe estar en S3 para que Transcribe lo lea | URL firmada de S3 que vence en `FILE_URL_TTL` (5 min) |
-| `local` | Desarrollo sin AWS y CI (es el valor de `.env.example`) | `/storage/local/<llave>?expires=…&signature=…`, firmada con HMAC; vencida o alterada responde 403 |
+| `s3` | El valor de `.env.example` y el de por defecto, para producción y evaluación: nada se escribe en el disco del servidor y Transcribe lee el audio directo del bucket | URL firmada de S3 que vence en `FILE_URL_TTL` (5 min) |
+| `local` | Solo para desarrollar sin cuenta de AWS y para el CI; sin transcripción ni subida directa a S3 | `/storage/local/<llave>?expires=…&signature=…`, firmada con HMAC; vencida o alterada responde 403 |
 
 **Por qué S3:** el audio de una reunión pesa decenas de MB, no cabe en la base de datos ni en el disco de un contenedor que se reinicia; S3 cobra por uso, el bucket puede ser totalmente privado y entrega URLs firmadas que vencen. El bucket `recall-audio-dev` tiene Block Public Access, cifrado SSE-S3 y CORS solo para los orígenes del cliente. El README trae el paso a paso del bucket y del usuario de IAM.
 
