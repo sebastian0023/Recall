@@ -95,6 +95,7 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `STORAGE_DRIVER` | Dónde se guardan los archivos: `s3` (por defecto) o `local`. Ver [Almacenamiento de archivos](#almacenamiento-de-archivos) |
 | `LOCAL_STORAGE_DIR` | Carpeta del driver `local`. Por defecto `uploads` |
 | `FILE_URL_TTL` | Vigencia de las URLs firmadas para descargar archivos, mismo formato que `JWT_EXPIRES_IN`. Por defecto `5m` |
+| `MAX_AUDIO_BYTES`, `MAX_AVATAR_BYTES` | Tamaño máximo en bytes del audio (por defecto `26214400`, 25 MB) y del avatar (por defecto `2097152`, 2 MB). Ver [Subida de archivos](#subida-de-archivos-multipart) |
 | `CORS_ORIGINS` | Orígenes que pueden llamar al API desde un navegador, separados por coma. Por defecto `APP_URL` |
 | `UPLOAD_URL_TTL` | Vigencia de la URL firmada para subir el audio, mismo formato que `JWT_EXPIRES_IN`. Por defecto `15m` |
 | `TRANSCRIBE_LANGUAGE` | Idioma del audio para Amazon Transcribe. Por defecto `es-US` |
@@ -228,6 +229,37 @@ Todo el acceso a archivos pasa por un solo módulo, [src/services/storage.servic
 **Sin AWS (desarrollo o CI).** Con `STORAGE_DRIVER=local` los archivos se guardan en `LOCAL_STORAGE_DIR` (por defecto `uploads/`, ignorada por git) y se sirven con URLs firmadas que vencen. Las llaves con `..` o rutas absolutas se rechazan.
 
 **CORS del API.** Solo los orígenes de `CORS_ORIGINS` pueden llamar al API desde un navegador (por defecto `APP_URL`); a otro origen no se le manda `Access-Control-Allow-Origin`.
+
+### Subida de archivos (multipart)
+
+El archivo pasa por el API con `multipart/form-data`, se valida y se guarda con [storage.service](src/services/storage.service.ts). Los tipos y los máximos están en **un solo lugar**, [src/config/files.ts](src/config/files.ts), y de ahí los toman multer, la validación y Swagger.
+
+| Endpoint | Campo | Tipos permitidos | Máximo | Permiso |
+| --- | --- | --- | --- | --- |
+| `PUT /recordings/:id/audio` | `audio` | mp3, wav, m4a, ogg, webm, flac | `MAX_AUDIO_BYTES` (25 MB) | Dueño o `ADMIN`, con correo verificado |
+| `PUT /users/:id/avatar` | `avatar` | png, jpeg, webp | `MAX_AVATAR_BYTES` (2 MB) | El mismo usuario o `ADMIN` |
+
+- **Validación por contenido:** multer guarda el archivo en memoria (`memoryStorage`, nunca en el disco del servidor) con `limits.fileSize`, y `file-type` revisa los primeros bytes. No se confía en la extensión ni en el `Content-Type` del cliente: un `.exe` renombrado a `.png` se rechaza con 422.
+- **Nombre generado por el servidor:** `recordings/<userId del dueño>/<uuid>.<ext detectada>` y `avatars/<userId>/<uuid>.<ext>`. El nombre original solo se guarda como dato (`originalName`).
+- **Reemplazo:** si ya había archivo, primero se guarda el nuevo y después se borra el anterior del almacenamiento y de la BD. Si falla la BD, se borra el archivo nuevo.
+- **Audio:** con la grabación en `PROCESSING` responde 409. Al reemplazarlo se borra la transcripción anterior y la grabación vuelve a `UPLOADED`; los resúmenes se quedan. La `s3Key` de la grabación apunta al nuevo audio, así que `POST /recordings/:id/process` funciona igual.
+- **Respuesta 201** con `{ id, originalName, mimeType, sizeBytes, url, createdAt }`; `url` es una URL firmada que vence en `FILE_URL_TTL`. La `key` interna nunca se regresa.
+- **Log** `info` "File uploaded" o "File replaced" con `reqId`, `fileId`, `kind` y `sizeBytes`, sin URLs firmadas.
+- La subida directa a S3 con URL firmada (`POST /recordings/upload-url`) se queda como alternativa para archivos grandes.
+
+| Caso | Status | `code` |
+| --- | --- | --- |
+| Excede el tamaño | 413 | `FILE_TOO_LARGE` |
+| Tipo no permitido o contenido que no coincide | 422 | `INVALID_FILE_TYPE` |
+| Falta el archivo, viene en otro campo o hay más de uno | 400 | `FILE_REQUIRED` |
+| El almacenamiento falla | 502 / 503 / 504 | `EXTERNAL_SERVICE_*` |
+
+Los `MulterError` (`LIMIT_FILE_SIZE`, `LIMIT_UNEXPECTED_FILE`, etc.) se traducen en [errorHandler.ts](src/middlewares/errorHandler.ts) y nunca llegan como 500.
+
+```bash
+curl -X PUT http://localhost:3000/api/v1/recordings/$ID/audio -H "Authorization: Bearer $TOKEN" -F "audio=@reunion.mp3"
+curl -X PUT http://localhost:3000/api/v1/users/$USER_ID/avatar -H "Authorization: Bearer $TOKEN" -F "avatar=@foto.png"
+```
 
 ### Servicio de terceros: Amazon Transcribe y Claude en Amazon Bedrock
 
@@ -481,10 +513,10 @@ recall-api/
 ├── src/
 │   ├── index.ts              # conecta a la BD y arranca el servidor
 │   ├── app.ts                # Express, cors, json, rutas, notFound, errorHandler
-│   ├── config/env.ts         # variables de entorno
+│   ├── config/               # env.ts (variables de entorno) y files.ts (tipos y máximos de los archivos)
 │   ├── docs/                 # swagger.ts (configuración OpenAPI y /docs) y schemas.ts (esquemas, parámetros y respuestas compartidos)
 │   ├── lib/                  # prisma, password (bcrypt), token (JWT), oneTimeToken, appLink, permissions, ApiError, logger (pino)
-│   ├── middlewares/          # auth, validate, errorHandler, notFound, requestLogger
+│   ├── middlewares/          # auth, validate, upload (multer + file-type), errorHandler, notFound, requestLogger
 │   ├── schemas/              # esquemas zod de body, params y query por módulo
 │   ├── models/               # tipos TypeScript por entidad
 │   ├── controllers/          # lógica de cada endpoint (consultas con Prisma) + vistas
@@ -549,6 +581,7 @@ Prefijo `/api/v1` (excepto `/health`).
 | Users | `GET /users/:id` | 200 usuario con sus grabaciones; 404; 400 |
 | Users | `PATCH /users/:id` | 200; 404; 409 si el correo ya existe |
 | Users | `DELETE /users/:id` | 204; 404; 409 si tiene grabaciones |
+| Users | `PUT /users/:id/avatar` | 201 foto subida o reemplazada (multipart, campo `avatar`); 400 `FILE_REQUIRED`; 403; 404; 413 `FILE_TOO_LARGE`; 422 `INVALID_FILE_TYPE` |
 | Recordings | `GET /recordings` | 200 lista |
 | Recordings | `GET /recordings/:id` | 200 con `user`, `transcription` y `summaries`; 404; 400 |
 | Recordings | `GET /recordings/:id/summaries` | 200 lista de resúmenes |
@@ -556,6 +589,7 @@ Prefijo `/api/v1` (excepto `/health`).
 | Recordings | `POST /recordings` | 201; 403 `EMAIL_NOT_VERIFIED` si el correo no está verificado; 404 si el `userId` no existe |
 | Recordings | `PATCH /recordings/:id` | 200; 404 |
 | Recordings | `DELETE /recordings/:id` | 204 (borra dependientes); 404 |
+| Recordings | `PUT /recordings/:id/audio` | 201 audio subido o reemplazado (multipart, campo `audio`); 400 `FILE_REQUIRED`; 403; 404; 409 en `PROCESSING`; 413 `FILE_TOO_LARGE`; 422 `INVALID_FILE_TYPE` |
 | Recordings | `POST /recordings/upload-url` | 201 `uploadUrl` y `s3Key`; 400 formato no soportado; 403 `EMAIL_NOT_VERIFIED`; 503 sin AWS |
 | Recordings | `POST /recordings/:id/process` | 202 grabación `PROCESSING` (Amazon Transcribe); 400 `s3Key` ajena o formato; 409 ya en proceso, ya transcrita o audio no subido; 403 `EMAIL_NOT_VERIFIED`; 503 sin AWS |
 | Recordings | `POST /recordings/:id/summarize` | 201 resumen generado con Claude en Bedrock (manda el correo); 409 sin transcripción; 422; 502/503 si Bedrock falla |

@@ -2,6 +2,8 @@
 // Se definen una sola vez y cada endpoint los usa con $ref, p. ej. { $ref: "#/components/schemas/User" }.
 // Deben coincidir con lo que responde el API: si un campo no existe en la respuesta real, no va aquí.
 
+import { describeRule, FILE_RULES, formatBytes } from "../config/files.js";
+
 const uuid = { type: "string", format: "uuid", example: "11111111-1111-4111-8111-000000000003" };
 const timestamp = { type: "string", format: "date-time", example: "2026-11-09T18:30:00.000Z" };
 
@@ -290,6 +292,19 @@ export const schemas = {
             headers: { type: "object", additionalProperties: { type: "string" }, example: { "Content-Type": "audio/mpeg" } },
         },
     },
+    FileAsset: {
+        type: "object",
+        description: "Metadatos públicos de un archivo. Nunca incluye la llave interna del almacenamiento.",
+        required: ["id", "originalName", "mimeType", "sizeBytes", "url", "createdAt"],
+        properties: {
+            id: uuid,
+            originalName: { type: "string", maxLength: 255, description: "Nombre con el que se subió (solo informativo)", example: "Reunión semanal.mp3" },
+            mimeType: { type: "string", description: "Tipo detectado por el contenido del archivo", example: "audio/mpeg" },
+            sizeBytes: { type: "integer", minimum: 1, example: 1048576 },
+            url: { type: "string", format: "uri", description: "URL firmada para ver o descargar el archivo; vence en FILE_URL_TTL", example: "https://recall-audio-dev.s3.us-east-1.amazonaws.com/recordings/11111111-1111-4111-8111-000000000001/6f1c2a0e-8a43-4c1e-9d55-1d2b3c4d5e6f.mp3?X-Amz-Expires=300&X-Amz-Signature=abc123" },
+            createdAt: timestamp,
+        },
+    },
     SummarizeInput: {
         type: "object",
         required: ["template"],
@@ -355,6 +370,7 @@ export const schemas = {
             TranscriptionDetailEnvelope: ref("TranscriptionDetail"),
             SummaryEnvelope: ref("Summary"),
             UploadUrlEnvelope: ref("UploadUrl"),
+            FileAssetEnvelope: ref("FileAsset"),
             SummaryListEnvelope: { type: "array", items: ref("SummaryListItem") },
             SummaryDetailEnvelope: ref("SummaryDetail"),
         }).map(([name, data]) => [name, envelope(data as object)]),
@@ -440,4 +456,48 @@ export const responses = {
         { code: "EXTERNAL_SERVICE_TIMEOUT" },
     ),
     Conflict: errorResponse("Conflicto con el estado actual (duplicado o recursos relacionados)", "Resource already exists"),
+    FileRequired: {
+        description: "Falta el archivo, viene en otro campo o el id no es válido",
+        content: {
+            "application/json": {
+                schema: { $ref: "#/components/schemas/Error" },
+                examples: {
+                    fileRequired: {
+                        summary: "No se mandó el archivo en el campo esperado",
+                        value: { error: { message: 'Send the file in the "audio" field as multipart/form-data', code: "FILE_REQUIRED", requestId: "3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3" } },
+                    },
+                    invalidId: {
+                        summary: "El id no es un UUID",
+                        value: { error: { message: "Invalid data", details: [{ field: "id", message: "Must be a valid UUID" }], requestId: "3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3" } },
+                    },
+                },
+            },
+        },
+    },
+    FileTooLarge: errorResponse(`El archivo pasa del máximo (audio ${formatBytes(FILE_RULES.RECORDING_AUDIO.maxBytes)}, avatar ${formatBytes(FILE_RULES.AVATAR.maxBytes)})`, `File is too large; the maximum is ${formatBytes(FILE_RULES.AVATAR.maxBytes)}`, {
+        code: "FILE_TOO_LARGE",
+    }),
+    InvalidFileType: errorResponse("El tipo detectado por el contenido no está permitido (por ejemplo, un .exe renombrado a .png)", "File type not allowed; use png, jpeg, webp", {
+        details: [{ field: "avatar", message: "Detected application/x-msdownload" }],
+        code: "INVALID_FILE_TYPE",
+    }),
+};
+
+const uploadBody = (kind: "RECORDING_AUDIO" | "AVATAR") => ({
+    required: true,
+    description: describeRule(kind),
+    content: {
+        "multipart/form-data": {
+            schema: {
+                type: "object",
+                required: [FILE_RULES[kind].field],
+                properties: { [FILE_RULES[kind].field]: { type: "string", format: "binary", description: describeRule(kind) } },
+            },
+        },
+    },
+});
+
+export const requestBodies = {
+    AudioUpload: uploadBody("RECORDING_AUDIO"),
+    AvatarUpload: uploadBody("AVATAR"),
 };

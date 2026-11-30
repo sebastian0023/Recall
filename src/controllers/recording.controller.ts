@@ -1,11 +1,11 @@
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { env } from "../config/env.js";
 import { ApiError } from "../lib/apiError.js";
 import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 import { belongsTo, newAudioKey, transcriptPrefix } from "../lib/audio.js";
-import { removeStoredFiles, storageConfigured } from "../services/file.service.js";
+import { attachRecordingAudio, publicFileOf, removeStoredFiles, storageConfigured } from "../services/file.service.js";
 import { createUploadUrl as signUploadUrl, list } from "../services/storage.service.js";
 import type { CreateRecordInput, RecordingStatus, UpdateRecordInput } from "../models/recording.model.js";
 import type { SummaryTemplate } from "../models/summary.model.js";
@@ -25,6 +25,24 @@ async function findRecordingOr404(id: string, req: Request) {
     if (!recording) throw new ApiError(404, "Recording not found");
     assertCanAccess(currentUser(req), recording.userId);
     return recording;
+}
+
+export async function requireRecordingAccess(req: Request, _res: Response, next: NextFunction) {
+    const recording = await prisma.recording.findUnique({ where: { id: req.params.id as string }, select: { userId: true } });
+    if (!recording) throw new ApiError(404, "Recording not found");
+    assertCanAccess(currentUser(req), recording.userId);
+    next();
+}
+
+export async function uploadRecordingAudio(req: Request, res: Response) {
+    const recording = await prisma.recording.findUnique({ where: { id: req.params.id as string } });
+    if (!recording) throw new ApiError(404, "Recording not found");
+    const { file, replaced } = await attachRecordingAudio(recording, req.upload!, req.log);
+
+    res.status(201).json({
+        data: await publicFileOf(file, req.log),
+        message: replaced ? "Recording audio replaced" : "Recording audio uploaded",
+    });
 }
 
 // Si la grabación sigue en PROCESSING, consulta a Transcribe antes de responder para devolver el estado al día
