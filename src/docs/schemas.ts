@@ -419,6 +419,23 @@ export const responses = {
         },
     },
     NotFound: errorResponse("El recurso no existe", "Resource not found"),
-    AwsDisabled: errorResponse("La integración con AWS no está configurada (falta S3_BUCKET)", "AWS integration is not configured (set S3_BUCKET)"),
+    AwsDisabled: errorResponse("La integración con AWS no está configurada (falta S3_BUCKET)", "AWS integration is not configured (set S3_BUCKET)", {
+        code: "EXTERNAL_SERVICE_UNAVAILABLE",
+    }),
+    ExternalServiceError: errorResponse(
+        "El servicio de terceros (Amazon Transcribe, Amazon Bedrock o S3) respondió con un error o con una respuesta inválida, por ejemplo una llave inválida o sin permisos. No incluye el mensaje ni el stack del servicio",
+        "Amazon Bedrock returned an error",
+        { code: "EXTERNAL_SERVICE_ERROR" },
+    ),
+    ExternalServiceUnavailable: errorResponse(
+        "El servicio de terceros no está disponible: no responde, está saturado (throttling), faltan las credenciales o AWS no está configurado (falta S3_BUCKET)",
+        "Amazon Bedrock is unavailable, try again in a moment",
+        { code: "EXTERNAL_SERVICE_UNAVAILABLE" },
+    ),
+    ExternalServiceTimeout: errorResponse(
+        "El servicio de terceros no respondió dentro del tiempo límite (TRANSCRIBE_TIMEOUT_MS, BEDROCK_TIMEOUT_MS o S3_TIMEOUT_MS)",
+        "Amazon Bedrock did not respond in time",
+        { code: "EXTERNAL_SERVICE_TIMEOUT" },
+    ),
     Conflict: errorResponse("Conflicto con el estado actual (duplicado o recursos relacionados)", "Resource already exists"),
 };

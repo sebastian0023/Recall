@@ -1,13 +1,12 @@
-import { GetTranscriptionJobCommand, type LanguageCode, StartTranscriptionJobCommand } from "@aws-sdk/client-transcribe";
 import type { Logger } from "pino";
 import { env } from "../config/env.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { ApiError } from "../lib/apiError.js";
-import { transcribe } from "../lib/aws.js";
 import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
-import { belongsTo, mediaFormatOf, objectExists, readObjectText, s3Uri, transcriptKey } from "../lib/storage.js";
-import { parseTranscribeOutput, type TranscribeOutput } from "../lib/transcribe.js";
+import { belongsTo, mediaFormatOf, objectExists, s3Uri, transcriptKey } from "../lib/storage.js";
+import { callExternal } from "./external.js";
+import { getJob, readResult, startJob } from "./transcribe.client.js";
 
 // Los trabajos que lanza el API se llaman recall-<recordingId>-<timestamp>. Los transcribeJobId de otro formato
 // (p. ej. los del seed) no existen en Transcribe y nunca se consultan
@@ -42,22 +41,20 @@ export async function startTranscription(recording: RecordingRef, hasTranscripti
     }
     const mediaFormat = mediaFormatOf(recording.s3Key);
     if (!mediaFormat) throw new ApiError(400, "Unsupported audio format");
-    if (!(await objectExists(recording.s3Key))) {
+    if (!(await callExternal("s3", "HeadObject", log, () => objectExists(recording.s3Key)))) {
         throw new ApiError(409, "The audio file is not in S3 yet; upload it with the URL from /recordings/upload-url");
     }
 
     const jobName = jobNameFor(recording.id);
-    await transcribe.send(
-        new StartTranscriptionJobCommand({
-            TranscriptionJobName: jobName,
-            LanguageCode: env.TRANSCRIBE_LANGUAGE as LanguageCode,
-            MediaFormat: mediaFormat,
-            Media: { MediaFileUri: s3Uri(recording.s3Key) },
-            OutputBucketName: env.S3_BUCKET,
-            OutputKey: transcriptKey(recording.id, jobName),
-            // Identifica hasta 10 hablantes para separar la transcripción por quién habla
-            Settings: { ShowSpeakerLabels: true, MaxSpeakerLabels: 10 },
-        }),
+    await startJob(
+        {
+            jobName,
+            mediaFormat,
+            mediaUri: s3Uri(recording.s3Key),
+            outputBucket: env.S3_BUCKET,
+            outputKey: transcriptKey(recording.id, jobName),
+        },
+        log,
     );
     log.info({ recordingId: recording.id, jobName }, "Transcription job started");
 
@@ -82,23 +79,19 @@ export async function syncTranscription(recording: RecordingRef, log: Logger = l
 
     const jobName = recording.transcribeJobId;
     try {
-        const { TranscriptionJob: job } = await transcribe.send(
-            new GetTranscriptionJobCommand({ TranscriptionJobName: jobName }),
-        );
-        const status = job?.TranscriptionJobStatus;
+        const job = await getJob(jobName, log);
 
-        if (status === "FAILED") {
+        if (job.status === "FAILED") {
             await prisma.recording.update({
                 where: { id: recording.id },
-                data: { status: "FAILED", errorMessage: job?.FailureReason?.slice(0, 1000) ?? "Transcription failed" },
+                data: { status: "FAILED", errorMessage: job.failureReason?.slice(0, 1000) ?? "Transcription failed" },
             });
-            log.warn({ recordingId: recording.id, jobName, reason: job?.FailureReason }, "Transcription job failed");
+            log.warn({ recordingId: recording.id, jobName, reason: job.failureReason }, "Transcription job failed");
             return true;
         }
-        if (status !== "COMPLETED") return false;
+        if (job.status !== "COMPLETED") return false;
 
-        const output = JSON.parse(await readObjectText(transcriptKey(recording.id, jobName))) as TranscribeOutput;
-        const { fullText, segments } = parseTranscribeOutput(output);
+        const { fullText, segments } = await readResult(transcriptKey(recording.id, jobName), log);
         const lastEndMs = segments.at(-1)?.endMs ?? 0;
 
         // upsert: si la transcripción ya existe (otra consulta ganó la carrera) no falla
@@ -125,7 +118,7 @@ export async function syncTranscription(recording: RecordingRef, log: Logger = l
         log.info({ recordingId: recording.id, jobName, segments: segments.length }, "Transcription saved");
         return true;
     } catch (err) {
-        log.error({ err, recordingId: recording.id, jobName }, "Could not sync the transcription job");
+        if (!(err instanceof ApiError)) log.error({ err, recordingId: recording.id, jobName }, "Could not sync the transcription job");
         return false;
     } finally {
         syncing.delete(recording.id);
@@ -139,7 +132,7 @@ export function watchTranscription(recordingId: string) {
         polls += 1;
         const recording = await prisma.recording.findUnique({ where: { id: recordingId } }).catch(() => null);
         if (!recording) return;
-        const done = await syncTranscription(recording);
+        const done = await syncTranscription(recording, logger.child({ recordingId }));
         if (!done && polls < MAX_POLLS) setTimeout(tick, POLL_INTERVAL_MS).unref();
     };
     setTimeout(tick, POLL_INTERVAL_MS).unref();

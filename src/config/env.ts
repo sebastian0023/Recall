@@ -79,6 +79,30 @@ if (!LOG_LEVELS.includes(LOG_LEVEL as LogLevel)) {
 // por defecto (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, ~/.aws/credentials o el rol de la instancia).
 // Sin S3_BUCKET la integración queda apagada y sus endpoints responden 503
 const S3_BUCKET = process.env.S3_BUCKET ?? "";
+
+function positiveInt(name: string, fallback: number, { min = 1, max = 3_600_000 } = {}): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} is invalid ("${raw}"); use a whole number between ${min} and ${max}`);
+  }
+  return value;
+}
+
+const TRANSCRIBE_TIMEOUT_MS = positiveInt("TRANSCRIBE_TIMEOUT_MS", 10_000);
+const S3_TIMEOUT_MS = positiveInt("S3_TIMEOUT_MS", 10_000);
+const BEDROCK_TIMEOUT_MS = positiveInt("BEDROCK_TIMEOUT_MS", 60_000);
+const AWS_MAX_ATTEMPTS = positiveInt("AWS_MAX_ATTEMPTS", 2, { min: 1, max: 5 });
+const BEDROCK_MAX_RETRIES = positiveInt("BEDROCK_MAX_RETRIES", 1, { min: 0, max: 5 });
+const BEDROCK_BASE_URL = (process.env.BEDROCK_BASE_URL ?? "").replace(/\/+$/, "");
+if (BEDROCK_BASE_URL) {
+  try {
+    new URL(BEDROCK_BASE_URL);
+  } catch {
+    throw new Error(`BEDROCK_BASE_URL is not a valid URL ("${BEDROCK_BASE_URL}")`);
+  }
+}
 const UPLOAD_URL_TTL = duration("UPLOAD_URL_TTL", "15m").seconds;
 const TRANSCRIBE_LANGUAGE = process.env.TRANSCRIBE_LANGUAGE || "es-US";
 if (!/^[a-z]{2}-[A-Z]{2}$/.test(TRANSCRIBE_LANGUAGE)) {
@@ -114,4 +138,10 @@ export const env = {
   TRANSCRIBE_LANGUAGE,
   // Perfil de inferencia de Bedrock (Claude Haiku 4.5 en us-east-1 por defecto)
   BEDROCK_MODEL_ID: process.env.BEDROCK_MODEL_ID || "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+  TRANSCRIBE_TIMEOUT_MS,
+  S3_TIMEOUT_MS,
+  BEDROCK_TIMEOUT_MS,
+  AWS_MAX_ATTEMPTS,
+  BEDROCK_MAX_RETRIES,
+  BEDROCK_BASE_URL,
 };

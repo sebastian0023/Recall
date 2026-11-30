@@ -11,3 +11,8 @@ export const SYSTEM_PROMPTS: Record<SummaryTemplate, string> = {
         "Eres un asistente que resume entrevistas. Responde en español con secciones: " +
         "Perfil del entrevistado, Puntos destacados, Fortalezas y Dudas.",
 };
+
+export const FORMAT_RULES =
+    "Usa solo información que aparezca en la transcripción; no inventes nombres, fechas ni cifras. " +
+    "Si una sección no aplica, escribe «No se mencionó». " +
+    "Formato: cada sección con un título «## Nombre» y viñetas «- ». Sin introducción ni despedida.";
