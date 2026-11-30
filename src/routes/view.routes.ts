@@ -30,7 +30,8 @@ import { viewAuth } from "../middlewares/auth.js";
 import { requireRole, requireVerifiedEmail } from "../middlewares/authorize.js";
 import { validate } from "../middlewares/validate.js";
 import { idParams } from "../schemas/common.schema.js";
-import { listRecordingsQuery } from "../schemas/recording.schema.js";
+import { audioQuery, listRecordingsQuery } from "../schemas/recording.schema.js";
+import { getRecordingAudio } from "../controllers/recording.controller.js";
 
 const router = Router();
 
@@ -118,6 +119,7 @@ router.get("/recordings", validate({ query: listRecordingsQuery }), recordingLis
 router.post("/recordings/upload-url", requireVerifiedEmail, recordingUploadUrlView);
 router.post("/recordings/new", requireVerifiedEmail, recordingCreateView);
 router.get("/recordings/:id", validate({ params: idParams }), recordingDetail);
+router.get("/recordings/:id/audio", validate({ params: idParams, query: audioQuery }), getRecordingAudio);
 router.post("/recordings/:id/process", requireVerifiedEmail, validate({ params: idParams }), recordingProcessView);
 router.post(
     "/recordings/:id/summarize",

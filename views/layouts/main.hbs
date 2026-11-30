@@ -14,7 +14,7 @@
         <a href="/">Inicio</a>
         <a href="/recordings">Grabaciones</a>
         {{#if (eq user.role "ADMIN")}}<a href="/users">Usuarios</a>{{/if}}
-        <span class="muted">{{user.name}} ({{roleLabel user.role}})</span>
+        <span class="muted user-chip">{{#if user.avatarFileId}}<img class="avatar" src="/api/v1/users/{{user.id}}/avatar?v={{user.avatarFileId}}" alt="" width="28" height="28">{{/if}}{{user.name}} ({{roleLabel user.role}})</span>
         <form class="inline" method="post" action="/logout"><button type="submit">Salir</button></form>
       </nav>
     {{/if}}

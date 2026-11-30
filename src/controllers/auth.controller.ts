@@ -9,6 +9,7 @@ import { DUMMY_HASH, hashPassword, verifyPassword } from "../lib/password.js";
 import { prisma } from "../lib/prisma.js";
 import { signToken } from "../lib/token.js";
 import { type LoginInput, type RegisterInput, toPublicUser } from "../models/user.model.js";
+import { withPublicAvatar } from "../services/file.service.js";
 import { sendPasswordResetEmail, sendVerificationEmail } from "../services/mail.service.js";
 
 // Misma respuesta exista o no el correo, para no revelar qué correos están registrados
@@ -95,11 +96,11 @@ export async function login(req: Request, res: Response) {
 }
 
 export async function me(req: Request, res: Response) {
-    const user = await prisma.user.findUnique({ where: { id: currentUser(req).id } });
+    const user = await prisma.user.findUnique({ where: { id: currentUser(req).id }, include: { avatarFile: true } });
     if (!user) throw new ApiError(404, "User not found");
 
     res.status(200).json({
-        data: toPublicUser(user),
+        data: withPublicAvatar(toPublicUser(user)),
         message: "Authenticated user",
     });
 }

@@ -8,6 +8,7 @@ const uuid = { type: "string", format: "uuid", example: "11111111-1111-4111-8111
 const timestamp = { type: "string", format: "date-time", example: "2026-11-09T18:30:00.000Z" };
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const nullableFile = { anyOf: [ref("FileAsset"), { type: "object", nullable: true, enum: [null] }] };
 
 // { data, message }: el formato de éxito de todos los endpoints de datos
 const envelope = (data: object) => ({
@@ -157,10 +158,14 @@ export const schemas = {
             { $ref: "#/components/schemas/User" },
             {
                 type: "object",
-                required: ["recordings"],
-                properties: { recordings: { type: "array", items: { $ref: "#/components/schemas/Recording" } } },
+                required: ["recordings", "avatar"],
+                properties: { recordings: { type: "array", items: { $ref: "#/components/schemas/Recording" } }, avatar: nullableFile },
             },
         ],
+    },
+    UserWithAvatar: {
+        description: "Usuario con su foto de perfil (GET /auth/me). avatar es null si no tiene.",
+        allOf: [{ $ref: "#/components/schemas/User" }, { type: "object", required: ["avatar"], properties: { avatar: nullableFile } }],
     },
     RecordingRef: {
         type: "object",
@@ -178,9 +183,10 @@ export const schemas = {
             { $ref: "#/components/schemas/Recording" },
             {
                 type: "object",
-                required: ["user", "_count"],
+                required: ["user", "audioFile", "_count"],
                 properties: {
                     user: { $ref: "#/components/schemas/User" },
+                    audioFile: nullableFile,
                     _count: { type: "object", required: ["summaries"], properties: { summaries: { type: "integer", example: 2 } } },
                 },
             },
@@ -192,9 +198,10 @@ export const schemas = {
             { $ref: "#/components/schemas/Recording" },
             {
                 type: "object",
-                required: ["user", "transcription", "summaries"],
+                required: ["user", "audioFile", "transcription", "summaries"],
                 properties: {
                     user: { $ref: "#/components/schemas/User" },
+                    audioFile: nullableFile,
                     // null cuando la grabación todavía no tiene transcripción. (nullable + allOf no admite null en OpenAPI 3.0: se usa anyOf)
                     transcription: { anyOf: [{ $ref: "#/components/schemas/Transcription" }, { type: "object", nullable: true, enum: [null] }] },
                     summaries: { type: "array", items: { $ref: "#/components/schemas/Summary" } },
@@ -301,7 +308,7 @@ export const schemas = {
             originalName: { type: "string", maxLength: 255, description: "Nombre con el que se subió (solo informativo)", example: "Reunión semanal.mp3" },
             mimeType: { type: "string", description: "Tipo detectado por el contenido del archivo", example: "audio/mpeg" },
             sizeBytes: { type: "integer", minimum: 1, example: 1048576 },
-            url: { type: "string", format: "uri", description: "URL firmada para ver o descargar el archivo; vence en FILE_URL_TTL", example: "https://recall-audio-dev.s3.us-east-1.amazonaws.com/recordings/11111111-1111-4111-8111-000000000001/6f1c2a0e-8a43-4c1e-9d55-1d2b3c4d5e6f.mp3?X-Amz-Expires=300&X-Amz-Signature=abc123" },
+            url: { type: "string", format: "uri", description: "Ruta del API que sirve el archivo (302 a una URL firmada). El audio exige sesión; el avatar es público", example: "http://localhost:3000/api/v1/recordings/22222222-2222-4222-8222-000000000001/audio" },
             createdAt: timestamp,
         },
     },
@@ -472,6 +479,13 @@ export const responses = {
                     },
                 },
             },
+        },
+    },
+    FileRedirect: {
+        description: "Redirige a una URL firmada que vence en FILE_URL_TTL",
+        headers: {
+            Location: { description: "URL firmada del archivo", schema: { type: "string", format: "uri" } },
+            "Cache-Control": { description: "private, no-store para el audio; public, max-age=60 para el avatar", schema: { type: "string" } },
         },
     },
     FileTooLarge: errorResponse(`El archivo pasa del máximo (audio ${formatBytes(FILE_RULES.RECORDING_AUDIO.maxBytes)}, avatar ${formatBytes(FILE_RULES.AVATAR.maxBytes)})`, `File is too large; the maximum is ${formatBytes(FILE_RULES.AVATAR.maxBytes)}`, {

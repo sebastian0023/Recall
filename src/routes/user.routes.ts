@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { deleteUser, getUserById, getUsers, updateUser, uploadAvatar } from "../controllers/user.controller.js";
+import { deleteAvatar, deleteUser, getAvatar, getUserById, getUsers, updateUser, uploadAvatar } from "../controllers/user.controller.js";
 import { requireAuth } from "../middlewares/auth.js";
 import { requireRole, requireSelfOrAdmin } from "../middlewares/authorize.js";
 import { uploadSingle } from "../middlewares/upload.js";
@@ -8,6 +8,27 @@ import { idParams } from "../schemas/common.schema.js";
 import { updateUserBody } from "../schemas/user.schema.js";
 
 const router = Router();
+
+/**
+ * @openapi
+ * /users/{id}/avatar:
+ *   get:
+ *     tags: [Users]
+ *     operationId: getAvatar
+ *     summary: "Muestra la foto de perfil (pública)"
+ *     description: |
+ *       Ruta **pública**, sin sesión, para poder usarla en un `<img>`. Responde 302 a una URL firmada corta (`FILE_URL_TTL`)
+ *       con el `Content-Type` de la imagen. El bucket sigue privado: lo público es esta ruta, no el objeto.
+ *     security: []
+ *     parameters:
+ *       - $ref: "#/components/parameters/IdPath"
+ *     responses:
+ *       302: { $ref: "#/components/responses/FileRedirect" }
+ *       400: { $ref: "#/components/responses/BadRequest" }
+ *       404: { $ref: "#/components/responses/NotFound" }
+ *       503: { $ref: "#/components/responses/ExternalServiceUnavailable" }
+ */
+router.get("/:id/avatar", validate({ params: idParams }), getAvatar);
 
 router.use(requireAuth);
 
@@ -144,6 +165,26 @@ router.delete("/:id", validate({ params: idParams }), requireRole("ADMIN"), dele
  *       422: { $ref: "#/components/responses/InvalidFileType" }
  *       503: { $ref: "#/components/responses/ExternalServiceUnavailable" }
  */
+/**
+ * @openapi
+ * /users/{id}/avatar:
+ *   delete:
+ *     tags: [Users]
+ *     operationId: deleteAvatar
+ *     summary: "Elimina la foto de perfil"
+ *     description: |
+ *       El mismo usuario o `ADMIN`. Borra la imagen del almacenamiento y su `FileAsset`. Después, `GET /users/{id}/avatar` responde 404.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: "#/components/parameters/IdPath"
+ *     responses:
+ *       204: { $ref: "#/components/responses/NoContent" }
+ *       400: { $ref: "#/components/responses/BadRequest" }
+ *       401: { $ref: "#/components/responses/Unauthorized" }
+ *       403: { $ref: "#/components/responses/Forbidden" }
+ *       404: { $ref: "#/components/responses/NotFound" }
+ */
+router.delete("/:id/avatar", validate({ params: idParams }), requireSelfOrAdmin, deleteAvatar);
 router.put("/:id/avatar", validate({ params: idParams }), requireSelfOrAdmin, uploadSingle("AVATAR"), uploadAvatar);
 
 export default router;

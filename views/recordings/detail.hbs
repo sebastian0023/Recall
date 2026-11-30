@@ -21,6 +21,12 @@
   {{/if}}
 </dl>
 
+{{#if hasAudio}}
+  <h2>Audio</h2>
+  <audio class="player" controls preload="metadata" src="/recordings/{{recording.id}}/audio"></audio>
+  <p><a href="/recordings/{{recording.id}}/audio?download=true">Descargar audio</a>{{#with recording.audioFile}} <span class="muted">· {{originalName}} · {{mimeType}}</span>{{/with}}</p>
+{{/if}}
+
 <h2>Transcripción</h2>
 {{#with recording.transcription}}
   <p class="muted">Idioma: {{language}}</p>

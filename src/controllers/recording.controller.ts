@@ -5,7 +5,17 @@ import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 import { belongsTo, newAudioKey, transcriptPrefix } from "../lib/audio.js";
-import { attachRecordingAudio, publicFileOf, removeStoredFiles, storageConfigured } from "../services/file.service.js";
+import { toPublicFile } from "../models/file.model.js";
+import {
+    attachRecordingAudio,
+    audioUrl,
+    deleteRecordingAudio,
+    recordingAudioOf,
+    removeStoredFiles,
+    signedFileUrl,
+    storageConfigured,
+    withPublicAudio,
+} from "../services/file.service.js";
 import { createUploadUrl as signUploadUrl, list } from "../services/storage.service.js";
 import type { CreateRecordInput, RecordingStatus, UpdateRecordInput } from "../models/recording.model.js";
 import type { SummaryTemplate } from "../models/summary.model.js";
@@ -16,6 +26,7 @@ import { startTranscription, syncTranscription } from "../services/transcription
 
 const RECORDING_DETAIL = {
     user: true,
+    audioFile: true,
     transcription: true,
     summaries: { orderBy: { createdAt: "asc" } },
 } as const;
@@ -40,9 +51,26 @@ export async function uploadRecordingAudio(req: Request, res: Response) {
     const { file, replaced } = await attachRecordingAudio(recording, req.upload!, req.log);
 
     res.status(201).json({
-        data: await publicFileOf(file, req.log),
+        data: toPublicFile(file, audioUrl(recording.id)),
         message: replaced ? "Recording audio replaced" : "Recording audio uploaded",
     });
+}
+
+export async function getRecordingAudio(req: Request, res: Response) {
+    const recording = await findRecordingOr404(req.params.id as string, req);
+    const audio = recordingAudioOf(recording);
+    if (!audio) throw new ApiError(404, "Recording has no audio");
+
+    const download = (res.locals.query as { download?: boolean } | undefined)?.download ?? false;
+    const url = await signedFileUrl(audio, { download }, req.log);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.redirect(302, url);
+}
+
+export async function deleteRecordingAudioHandler(req: Request, res: Response) {
+    const recording = await findRecordingOr404(req.params.id as string, req);
+    await deleteRecordingAudio(recording, req.log);
+    res.status(204).send();
 }
 
 // Si la grabación sigue en PROCESSING, consulta a Transcribe antes de responder para devolver el estado al día
@@ -54,8 +82,11 @@ async function findFreshRecordingOr404(id: string, req: Request) {
 }
 
 // toPublicUser quita passwordHash del usuario relacionado (segunda capa; Prisma ya lo omite)
-function toPublicRecording<T extends { user?: Parameters<typeof toPublicUser>[0] }>(recording: T) {
-    return recording.user ? { ...recording, user: toPublicUser(recording.user) } : recording;
+function toPublicRecording<T extends { id: string; user?: Parameters<typeof toPublicUser>[0]; audioFile?: Parameters<typeof withPublicAudio>[0]["audioFile"] }>(
+    recording: T,
+) {
+    const withAudio = withPublicAudio(recording);
+    return recording.user ? { ...withAudio, user: toPublicUser(recording.user) } : withAudio;
 }
 
 export async function getRecordings(req: Request, res: Response) {
@@ -69,6 +100,7 @@ export async function getRecordings(req: Request, res: Response) {
         orderBy: { createdAt: "desc" },
         include: {
             user: true,
+            audioFile: true,
             _count: { select: { summaries: true } },
         },
     });

@@ -28,6 +28,7 @@ export interface SaveInput {
 export interface UrlOptions {
     expiresIn?: number;
     downloadName?: string;
+    inline?: boolean;
 }
 
 export interface StoredObject {
@@ -47,9 +48,9 @@ interface StorageDriver {
     list(prefix: string, log: Logger): Promise<string[]>;
 }
 
-export function contentDisposition(downloadName: string): string {
+export function contentDisposition(downloadName: string, inline = false): string {
     const ascii = downloadName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-    return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`;
+    return `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`;
 }
 
 const s3 = new S3Client({
@@ -69,11 +70,11 @@ const s3Driver: StorageDriver = {
         );
     },
 
-    async getUrl(key, { expiresIn = env.FILE_URL_TTL, downloadName }, log) {
+    async getUrl(key, { expiresIn = env.FILE_URL_TTL, downloadName, inline = false }, log) {
         const command = new GetObjectCommand({
             Bucket: env.S3_BUCKET,
             Key: key,
-            ...(downloadName && { ResponseContentDisposition: contentDisposition(downloadName) }),
+            ...(downloadName && { ResponseContentDisposition: contentDisposition(downloadName, inline) }),
         });
         return callExternal("s3", "PresignGetObject", log, () => getSignedUrl(s3, command, { expiresIn }));
     },
@@ -147,13 +148,14 @@ function localPath(key: string): string {
 
 const metaPath = (full: string) => `${full}.meta.json`;
 
-function signLocal(key: string, expires: number, downloadName: string): string {
-    return createHmac("sha256", env.JWT_SECRET).update(`local-storage\n${key}\n${expires}\n${downloadName}`).digest("base64url");
+function signLocal(key: string, expires: number, downloadName: string, inline: boolean): string {
+    const disposition = inline ? "inline" : "attachment";
+    return createHmac("sha256", env.JWT_SECRET).update(`local-storage\n${key}\n${expires}\n${downloadName}\n${disposition}`).digest("base64url");
 }
 
-export function verifyLocalSignature(key: string, expires: number, downloadName: string, signature: string): boolean {
+export function verifyLocalSignature(key: string, expires: number, downloadName: string, inline: boolean, signature: string): boolean {
     if (!Number.isInteger(expires) || expires * 1000 < Date.now()) return false;
-    const expected = Buffer.from(signLocal(key, expires, downloadName));
+    const expected = Buffer.from(signLocal(key, expires, downloadName, inline));
     const given = Buffer.from(signature);
     return expected.length === given.length && timingSafeEqual(expected, given);
 }
@@ -174,12 +176,13 @@ const localDriver: StorageDriver = {
         await writeFile(metaPath(full), JSON.stringify({ contentType }));
     },
 
-    async getUrl(key, { expiresIn = env.FILE_URL_TTL, downloadName = "" }) {
+    async getUrl(key, { expiresIn = env.FILE_URL_TTL, downloadName = "", inline = false }) {
         const expires = Math.floor(Date.now() / 1000) + expiresIn;
         const url = new URL(`/storage/local/${key.split("/").map(encodeURIComponent).join("/")}`, `${env.APP_URL}/`);
         url.searchParams.set("expires", String(expires));
         if (downloadName) url.searchParams.set("download", downloadName);
-        url.searchParams.set("signature", signLocal(key, expires, downloadName));
+        if (inline) url.searchParams.set("inline", "1");
+        url.searchParams.set("signature", signLocal(key, expires, downloadName, inline));
         return url.toString();
     },
 

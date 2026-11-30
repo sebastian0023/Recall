@@ -18,6 +18,13 @@ export const createRecordingBody = z.strictObject({
     durationSec: durationSec.nullish(),
 });
 
+export const audioQuery = z.strictObject({
+    download: z
+        .enum(["true", "false", "1", "0"], { error: "Must be true or false" })
+        .transform((value) => value === "true" || value === "1")
+        .optional(),
+});
+
 export const updateRecordingBody = atLeastOne(
     z.strictObject({
         title: title.optional(),

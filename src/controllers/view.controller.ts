@@ -5,6 +5,7 @@ import { TEMPLATE_LABELS } from "../lib/labels.js";
 import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
 import { newAudioKey } from "../lib/audio.js";
+import { recordingAudioOf, storageConfigured } from "../services/file.service.js";
 import { createUploadUrl } from "../services/storage.service.js";
 import { prisma } from "../lib/prisma.js";
 import { SESSION_COOKIE, setSessionCookie } from "../middlewares/auth.js";
@@ -273,6 +274,7 @@ export async function recordingList(req: Request, res: Response) {
 
 const RECORDING_DETAIL = {
     user: true,
+    audioFile: true,
     transcription: true,
     summaries: { orderBy: { createdAt: "asc" } },
 } as const;
@@ -298,6 +300,7 @@ export async function recordingDetail(req: Request, res: Response) {
         title: recording.title,
         recording,
         processing: recording.status === "PROCESSING",
+        hasAudio: storageConfigured() && Boolean(recordingAudioOf(recording)),
         canProcess: canAct && !recording.transcription && recording.status !== "PROCESSING",
         canSummarize: canAct && Boolean(recording.transcription),
         templates: Object.entries(TEMPLATE_LABELS).map(([value, label]) => ({ value, label })),
