@@ -507,7 +507,9 @@ recall-api/
 - `Recording` 1 — N `Summary`
 - `User` 1 — N `AuthToken`: tokens de un solo uso (`VERIFY_EMAIL` o `RESET_PASSWORD`) con `expiresAt` y `usedAt`. En la BD solo se guarda el `sha256` del token (`tokenHash`); el token en claro solo viaja en el enlace del correo y `tokenHash` nunca aparece en una respuesta.
 - `User.emailVerified` indica si el usuario confirmó su correo (`false` al registrarse; los usuarios que ya existían al crear la columna quedaron en `true`).
-- Índices únicos: `User.email`, `Transcription.recordingId`, `AuthToken.tokenHash`.
+- `User` 1 — N `FileAsset` (`ownerId`): metadatos de cada archivo subido (`key` única en el almacenamiento, `kind` `RECORDING_AUDIO` o `AVATAR`, `originalName`, `mimeType` detectado por contenido, `sizeBytes`). El archivo nunca se guarda en la BD; la `key` no aparece en las respuestas (`toPublicFile` regresa `{ id, originalName, mimeType, sizeBytes, url, createdAt }`).
+- `Recording` 1 — 1 `FileAsset` (`audioFileId`, opcional) y `User` 1 — 1 `FileAsset` (`avatarFileId`, opcional). `Recording.s3Key` también es opcional: una grabación se puede crear sin audio y recibirlo después.
+- Índices únicos: `User.email`, `User.avatarFileId`, `Recording.audioFileId`, `FileAsset.key`, `Transcription.recordingId`, `AuthToken.tokenHash`.
 - `User.passwordHash` guarda el hash bcrypt (nulo para usuarios que entren solo con un proveedor externo). Prisma lo omite de todas las consultas y nunca aparece en una respuesta.
 
 Relaciones visibles en las respuestas:
@@ -523,8 +525,9 @@ Borrado **físico**, resuelto en el código (no con triggers; las llaves foráne
 
 | Se elimina | Qué pasa |
 | --- | --- |
-| `Recording` | Se borran sus `Summary` y su `Transcription` y después la grabación, dentro de una transacción. Responde 204. |
-| `User` | Si tiene grabaciones, **no se elimina**: responde 409. Primero hay que borrar sus grabaciones. |
+| `Recording` | Se borran sus `Summary`, su `Transcription`, la grabación y su `FileAsset` de audio, dentro de una transacción. Después se borran el audio y el JSON de Transcribe del almacenamiento. Responde 204. |
+| `User` | Si tiene grabaciones, **no se elimina**: responde 409. Si no, se borran sus `FileAsset` (el avatar) y el usuario en una transacción, y luego los archivos del almacenamiento. |
+| `FileAsset` | Lo borra el código junto con su grabación o su usuario. El archivo **no** se guarda en la BD, solo sus metadatos (`key`, tipo, nombre original, MIME detectado y tamaño). |
 | `AuthToken` | Se borran junto con su usuario (`ON DELETE CASCADE`). Es la única excepción a `RESTRICT`: son datos internos de seguridad que el API no expone. |
 | `Transcription` / `Summary` | Se elimina directamente (no tienen dependientes). Responde 204. |
 

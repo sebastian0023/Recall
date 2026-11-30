@@ -13,7 +13,7 @@
 <dl class="meta">
   <dt>Usuario</dt><dd>{{recording.user.name}} <span class="muted">({{recording.user.email}})</span></dd>
   <dt>Duración</dt><dd>{{duration recording.durationSec}}</dd>
-  <dt>Archivo (S3)</dt><dd><code>{{recording.s3Key}}</code></dd>
+  <dt>Archivo (S3)</dt><dd>{{#if recording.s3Key}}<code>{{recording.s3Key}}</code>{{else}}<span class="muted">Sin audio</span>{{/if}}</dd>
   <dt>Creada</dt><dd>{{date recording.createdAt}}</dd>
   <dt>Actualizada</dt><dd>{{date recording.updatedAt}}</dd>
   {{#if recording.errorMessage}}

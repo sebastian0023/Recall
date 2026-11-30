@@ -2,7 +2,8 @@
 //   id              String          @id @default(uuid()) @db.Uuid
 //   userId          String          @db.Uuid
 //   title           String
-//   s3Key           String
+//   s3Key           String?
+//   audioFileId     String?         @unique @db.Uuid
 //   durationSec     Int?
 //   status          RecordingStatus @default(UPLOADED)
 //   transcribeJobId String?
@@ -19,7 +20,8 @@ export interface Recording {
     id: string;
     userId:string;
     title:string;
-    s3Key:string;
+    s3Key: string | null;
+    audioFileId: string | null;
     durationSec: number | null
     status: RecordingStatus
     transcribeJobId: string | null;
@@ -31,7 +33,7 @@ export interface Recording {
 export interface CreateRecordInput {
     userId?: string;
     title: string;
-    s3Key: string;
+    s3Key?: string;
     durationSec?: number | null;
 }
 

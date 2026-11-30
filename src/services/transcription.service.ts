@@ -17,7 +17,7 @@ const MAX_POLLS = 4 * 60 * 4; // ~4 horas, el máximo de audio que acepta Transc
 interface RecordingRef {
     id: string;
     userId: string;
-    s3Key: string;
+    s3Key: string | null;
     status: string;
     transcribeJobId: string | null;
     durationSec: number | null;
@@ -37,6 +37,7 @@ export async function startTranscription(recording: RecordingRef, hasTranscripti
     assertS3Storage("Transcription with Amazon Transcribe");
     if (recording.status === "PROCESSING") throw new ApiError(409, "Recording is already being processed");
     if (hasTranscription) throw new ApiError(409, "Recording already has a transcription");
+    if (!recording.s3Key) throw new ApiError(409, "Recording has no audio yet");
     if (!belongsTo(recording.s3Key, recording.userId)) {
         throw new ApiError(400, "The recording s3Key was not uploaded with /recordings/upload-url for its owner");
     }

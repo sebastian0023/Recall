@@ -3,6 +3,7 @@ import { ApiError } from "../lib/apiError.js";
 import { currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 import { toPublicUser, type UpdateUserInput } from "../models/user.model.js";
+import { removeStoredFiles } from "../services/file.service.js";
 
 export async function getUsers(_req: Request, res: Response) {
     const users = await prisma.user.findMany({
@@ -58,6 +59,13 @@ export async function deleteUser(req: Request, res: Response) {
         throw new ApiError(409, "User has recordings; delete them first");
     }
 
-    await prisma.user.delete({ where: { id } });
+    const files = await prisma.fileAsset.findMany({ where: { ownerId: id }, select: { id: true, key: true } });
+    await prisma.$transaction([
+        prisma.user.update({ where: { id }, data: { avatarFileId: null } }),
+        prisma.fileAsset.deleteMany({ where: { ownerId: id } }),
+        prisma.user.delete({ where: { id } }),
+    ]);
+    await removeStoredFiles(files.map((file) => file.key), req.log, { userId: id, fileIds: files.map((file) => file.id) });
+
     res.status(204).send();
 }

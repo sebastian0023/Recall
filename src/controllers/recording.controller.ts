@@ -5,7 +5,8 @@ import { assertAwsEnabled } from "../lib/aws.js";
 import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 import { belongsTo, newAudioKey, transcriptPrefix } from "../lib/audio.js";
-import { createUploadUrl as signUploadUrl, list, removeMany, storageDriver } from "../services/storage.service.js";
+import { removeStoredFiles, storageConfigured } from "../services/file.service.js";
+import { createUploadUrl as signUploadUrl, list } from "../services/storage.service.js";
 import type { CreateRecordInput, RecordingStatus, UpdateRecordInput } from "../models/recording.model.js";
 import type { SummaryTemplate } from "../models/summary.model.js";
 import { toPublicUser } from "../models/user.model.js";
@@ -131,22 +132,20 @@ export async function deleteRecording(req: Request, res: Response) {
     const id = req.params.id as string;
     const recording = await findRecordingOr404(id, req);
 
+    const audioFile = recording.audioFileId ? await prisma.fileAsset.findUnique({ where: { id: recording.audioFileId } }) : null;
+
     await prisma.$transaction([
         prisma.summary.deleteMany({ where: { recordingId: id } }),
         prisma.transcription.deleteMany({ where: { recordingId: id } }),
         prisma.recording.delete({ where: { id } }),
+        ...(audioFile ? [prisma.fileAsset.delete({ where: { id: audioFile.id } })] : []),
     ]);
 
     // Solo se borra audio subido con upload-url para el dueño (nunca una llave ajena que alguien escribió a mano)
-    if (storageDriver === "local" || env.S3_BUCKET) {
-        try {
-            const keys = await list(transcriptPrefix(id), req.log);
-            if (belongsTo(recording.s3Key, recording.userId)) keys.push(recording.s3Key);
-            await removeMany(keys, req.log);
-        } catch (err) {
-            req.log.warn({ err, recordingId: id }, "Could not delete stored files");
-        }
-    }
+    const keys = storageConfigured() ? await list(transcriptPrefix(id), req.log).catch(() => [] as string[]) : [];
+    if (recording.s3Key && belongsTo(recording.s3Key, recording.userId)) keys.push(recording.s3Key);
+    if (audioFile && !keys.includes(audioFile.key)) keys.push(audioFile.key);
+    await removeStoredFiles(keys, req.log, { recordingId: id, fileId: audioFile?.id });
 
     res.status(204).send();
 }

@@ -30,6 +30,11 @@ enum SummaryTemplate {
   INTERVIEW
 }
 
+enum FileKind {
+  RECORDING_AUDIO
+  AVATAR
+}
+
 model User {
   id            String   @id @default(uuid()) @db.Uuid
   email         String   @unique
@@ -39,9 +44,12 @@ model User {
   emailVerified Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  avatarFileId  String?  @unique @db.Uuid
 
   recordings Recording[]
   authTokens AuthToken[]
+  files      FileAsset[] @relation("FileOwner")
+  avatarFile FileAsset?  @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: Restrict)
 }
 
 // Tokens de un solo uso (verificar correo, recuperar contraseña). Solo se guarda el sha256 del token
@@ -63,7 +71,8 @@ model Recording {
   id              String          @id @default(uuid()) @db.Uuid
   userId          String          @db.Uuid
   title           String
-  s3Key           String
+  s3Key           String?
+  audioFileId     String?         @unique @db.Uuid
   durationSec     Int?
   status          RecordingStatus @default(UPLOADED)
   transcribeJobId String?
@@ -72,10 +81,28 @@ model Recording {
   updatedAt       DateTime        @updatedAt
 
   user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  audioFile     FileAsset?     @relation(fields: [audioFileId], references: [id], onDelete: Restrict)
   transcription Transcription?
   summaries     Summary[]
 
   @@index([userId])
+}
+
+model FileAsset {
+  id           String   @id @default(uuid()) @db.Uuid
+  key          String   @unique
+  kind         FileKind
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  ownerId      String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  owner     User       @relation("FileOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  recording Recording?
+  avatarOf  User?      @relation("UserAvatar")
+
+  @@index([ownerId])
 }
 
 model Transcription {

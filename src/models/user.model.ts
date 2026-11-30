@@ -7,6 +7,7 @@ export interface User {
     name: string;
     role: UserRole;
     emailVerified: boolean;
+    avatarFileId: string | null;
     createdAt: Date;
     updatedAt: Date;
 }
