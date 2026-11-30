@@ -247,7 +247,9 @@ router.delete("/:id", validate({ params: idParams }), deleteRecording);
  *
  *       Lanza un trabajo de Amazon Transcribe (idioma `TRANSCRIBE_LANGUAGE`, con identificación de hasta 10 hablantes) sobre el audio en `s3Key` y deja la grabación en `PROCESSING`. Responde **202 sin esperar**: el API sondea el trabajo en segundo plano y, al terminar, guarda la transcripción (texto y segmentos por hablante) y pasa la grabación a `DONE`, o a `FAILED` con `errorMessage`. `GET /recordings/{id}` también consulta el trabajo, así que devuelve el estado al día.
  *
- *       Requisitos: el audio se subió con `POST /recordings/upload-url` (la `s3Key` está bajo `recordings/<userId del dueño>/`), ya está en S3 y la grabación no tiene transcripción ni está en proceso. Responde 503 si AWS no está configurado.
+ *       Requisitos: el audio se subió con `POST /recordings/upload-url` (la `s3Key` está bajo `recordings/<userId del dueño>/`), ya está en S3 y la grabación no tiene transcripción ni está en proceso.
+ *
+ *       Si Amazon Transcribe o S3 fallan responde 502 `EXTERNAL_SERVICE_ERROR` (error o respuesta inválida), 503 `EXTERNAL_SERVICE_UNAVAILABLE` (no responde, saturado, sin credenciales o AWS sin configurar) o 504 `EXTERNAL_SERVICE_TIMEOUT` (pasó `TRANSCRIBE_TIMEOUT_MS`). La respuesta nunca incluye el mensaje del servicio.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - $ref: "#/components/parameters/IdPath"
@@ -267,7 +269,9 @@ router.delete("/:id", validate({ params: idParams }), deleteRecording);
  *           application/json:
  *             schema: { $ref: "#/components/schemas/Error" }
  *             example: { error: { message: "Recording is already being processed", requestId: 3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3 } }
- *       503: { $ref: "#/components/responses/AwsDisabled" }
+ *       502: { $ref: "#/components/responses/ExternalServiceError" }
+ *       503: { $ref: "#/components/responses/ExternalServiceUnavailable" }
+ *       504: { $ref: "#/components/responses/ExternalServiceTimeout" }
  */
 router.post("/:id/process", requireVerifiedEmail, validate({ params: idParams }), processRecording);
 /**
@@ -282,7 +286,9 @@ router.post("/:id/process", requireVerifiedEmail, validate({ params: idParams })
  *
  *       Manda la transcripción (con hablantes y tiempos) a Claude Haiku en Amazon Bedrock (`BEDROCK_MODEL_ID`) con el prompt de la plantilla elegida, guarda el resumen y **envía el correo "Tu resumen está listo"** al dueño (si su correo está verificado). Se pueden generar varios resúmenes por grabación, uno por llamada.
  *
- *       Responde 409 si la grabación todavía no tiene transcripción, 422 si es demasiado larga o el modelo se niega, 502/503 si Bedrock falla y 503 si AWS no está configurado.
+ *       Responde 409 si la grabación todavía no tiene transcripción y 422 si es demasiado larga o el modelo se niega.
+ *
+ *       Si Bedrock falla responde 502 `EXTERNAL_SERVICE_ERROR` (error, llave inválida o resumen vacío), 503 `EXTERNAL_SERVICE_UNAVAILABLE` (no responde, saturado, sin credenciales o AWS sin configurar) o 504 `EXTERNAL_SERVICE_TIMEOUT` (pasó `BEDROCK_TIMEOUT_MS`). La respuesta nunca incluye el mensaje del servicio.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - $ref: "#/components/parameters/IdPath"
@@ -312,13 +318,9 @@ router.post("/:id/process", requireVerifiedEmail, validate({ params: idParams })
  *         content:
  *           application/json:
  *             schema: { $ref: "#/components/schemas/Error" }
- *       502:
- *         description: "Bedrock falló o devolvió un resumen vacío"
- *         content:
- *           application/json:
- *             schema: { $ref: "#/components/schemas/Error" }
- *             example: { error: { message: "AI service is unavailable", requestId: 3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3 } }
- *       503: { $ref: "#/components/responses/AwsDisabled" }
+ *       502: { $ref: "#/components/responses/ExternalServiceError" }
+ *       503: { $ref: "#/components/responses/ExternalServiceUnavailable" }
+ *       504: { $ref: "#/components/responses/ExternalServiceTimeout" }
  */
 router.post(
     "/:id/summarize",

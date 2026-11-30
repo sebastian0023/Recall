@@ -95,6 +95,9 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `UPLOAD_URL_TTL` | Vigencia de la URL firmada para subir el audio, mismo formato que `JWT_EXPIRES_IN`. Por defecto `15m` |
 | `TRANSCRIBE_LANGUAGE` | Idioma del audio para Amazon Transcribe. Por defecto `es-US` |
 | `BEDROCK_MODEL_ID` | Modelo de Bedrock para los resúmenes. Por defecto `us.anthropic.claude-haiku-4-5-20251001-v1:0` (Claude Haiku 4.5) |
+| `TRANSCRIBE_TIMEOUT_MS`, `S3_TIMEOUT_MS`, `BEDROCK_TIMEOUT_MS` | Tiempo límite de cada llamada, en milisegundos. Por defecto `10000`, `10000` y `60000`. Si se pasa, el API responde 504 `EXTERNAL_SERVICE_TIMEOUT`. Ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock) |
+| `AWS_MAX_ATTEMPTS`, `BEDROCK_MAX_RETRIES` | Reintentos con espera ante errores temporales: intentos totales en Transcribe y S3 (por defecto `2`) y reintentos en Bedrock (por defecto `1`) |
+| `BEDROCK_BASE_URL` | Opcional. Cambia la URL de Bedrock; sirve para simular un servicio que no responde (por ejemplo `http://localhost:9`). Vacía usa la de AWS |
 
 > Todas las rutas del API, excepto `/health`, `register` y `login`, exigen `Authorization: Bearer <token>`. Ver [Roles y permisos](#roles-y-permisos).
 
@@ -171,7 +174,7 @@ En las vistas, entra en <http://localhost:3000/login> con cualquiera de esos cor
 
 ## Audio, transcripción y resúmenes con IA (AWS)
 
-El audio se guarda en **Amazon S3**, se transcribe con **Amazon Transcribe** (con identificación de hablantes) y los resúmenes los genera **Claude Haiku 4.5 en Amazon Bedrock**, con el SDK oficial de Anthropic (`@anthropic-ai/bedrock-sdk`). Todo vive en [src/lib/aws.ts](src/lib/aws.ts), [src/lib/storage.ts](src/lib/storage.ts), [src/services/transcription.service.ts](src/services/transcription.service.ts) y [src/services/summary.service.ts](src/services/summary.service.ts).
+El audio se guarda en **Amazon S3**, se transcribe con **Amazon Transcribe** (con identificación de hablantes) y los resúmenes los genera **Claude Haiku 4.5 en Amazon Bedrock**, con el SDK oficial de Anthropic (`@anthropic-ai/bedrock-sdk`). Las llamadas a Transcribe y Bedrock viven en sus clientes (ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock)); el audio en S3 está en [src/lib/storage.ts](src/lib/storage.ts).
 
 **Flujo por el API** (todas las acciones exigen correo verificado):
 
@@ -196,9 +199,62 @@ curl -X POST localhost:3000/api/v1/recordings/$ID/summarize -H "Authorization: B
 
 **Desde las vistas** es lo mismo con botones: en `/recordings` el formulario "Subir grabación" sube el audio a S3 y arranca la transcripción; el detalle se recarga solo mientras está en `PROCESSING` y, al terminar, ofrece "Generar resumen con IA" con la plantilla elegida.
 
-**Reglas.** Solo se transcribe audio subido con `upload-url` para el dueño de la grabación (la `s3Key` debe estar bajo `recordings/<userId del dueño>/`). Formatos: mp3, mp4, m4a, wav, flac, ogg, webm y amr. Una grabación en `PROCESSING` o que ya tiene transcripción responde 409 a `process`; sin transcripción, `summarize` responde 409. Si Bedrock falla responde 502 (o 503 si está saturado). Al borrar una grabación también se borran de S3 su audio y el JSON de Transcribe.
+**Reglas.** Solo se transcribe audio subido con `upload-url` para el dueño de la grabación (la `s3Key` debe estar bajo `recordings/<userId del dueño>/`). Formatos: mp3, mp4, m4a, wav, flac, ogg, webm y amr. Una grabación en `PROCESSING` o que ya tiene transcripción responde 409 a `process`; sin transcripción, `summarize` responde 409. Si Transcribe, Bedrock o S3 fallan responde 502, 503 o 504 con su `code` (ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock)). Al borrar una grabación también se borran de S3 su audio y el JSON de Transcribe.
 
-**Infraestructura.** El bucket (`recall-audio-dev`, `us-east-1`) es privado (Block Public Access), cifrado con SSE-S3 y tiene CORS que permite `PUT` desde `http://localhost:3000`; para otro dominio hay que agregarlo al CORS del bucket. El usuario de AWS necesita `s3:PutObject`, `s3:GetObject` y `s3:DeleteObject` sobre el bucket, `transcribe:StartTranscriptionJob` y `transcribe:GetTranscriptionJob`, y `bedrock:InvokeModel` sobre el perfil de inferencia. Claude Haiku 5.5 no está disponible en la cuenta todavía; cuando lo esté basta con cambiar `BEDROCK_MODEL_ID`.
+### Servicio de terceros: Amazon Transcribe y Claude en Amazon Bedrock
+
+**Cuál y para qué.** Recall consume dos servicios de AWS que le dan algo que no podría hacer solo: **Amazon Transcribe** convierte el audio en texto separado por hablante y **Claude Haiku 4.5 en Amazon Bedrock** genera el resumen con la plantilla elegida. El API no reenvía sus respuestas tal cual: valida el JSON de Transcribe, lo convierte en una `Transcription` con sus segmentos, y guarda el texto de Claude como un `Summary`.
+
+| Endpoint del API | Servicio | Qué se envía | Qué se guarda |
+| --- | --- | --- | --- |
+| `POST /recordings/:id/process` | Transcribe (y S3) | La ubicación del audio en S3 (`s3://bucket/recordings/<userId>/<uuid>.mp3`), el idioma y la separación por hablantes | Nada todavía: la grabación pasa a `PROCESSING` |
+| Sondeo en segundo plano y `GET /recordings/:id` | Transcribe (y S3) | El nombre del trabajo | La `Transcription` (texto y segmentos) y la grabación pasa a `DONE` o `FAILED` |
+| `POST /recordings/:id/summarize` | Bedrock | El texto de la transcripción con hablantes y tiempos, y el prompt de la plantilla | El `Summary` |
+
+**Un solo módulo por servicio.** [src/services/transcribe.client.ts](src/services/transcribe.client.ts) (`startJob`, `getJob` y `readResult`) y [src/services/bedrock.client.ts](src/services/bedrock.client.ts) (`summarize`) son los únicos que crean el cliente y arman las llamadas al SDK. [src/services/external.ts](src/services/external.ts) mide cada llamada y traduce sus errores. Los controladores y servicios solo llaman a esas funciones.
+
+**Tiempo límite y reintentos.** Cada llamada tiene un tiempo límite configurable: `TRANSCRIBE_TIMEOUT_MS`, `S3_TIMEOUT_MS` y `BEDROCK_TIMEOUT_MS`. Los errores temporales se reintentan con espera (`AWS_MAX_ATTEMPTS` y `BEDROCK_MAX_RETRIES`).
+
+**Qué pasa si falla.** El API no truena: responde con el formato de error de siempre y un `code` que el cliente puede distinguir. La respuesta **nunca** incluye el mensaje, el stack ni las credenciales del servicio.
+
+| Caso | Status | `code` | Ejemplos |
+| --- | --- | --- | --- |
+| El servicio respondió con un error o con una respuesta inválida | 502 | `EXTERNAL_SERVICE_ERROR` | Llave inválida, sin permisos, JSON de Transcribe incompleto, resumen vacío |
+| El servicio no está disponible | 503 | `EXTERNAL_SERVICE_UNAVAILABLE` | No responde (conexión rechazada), saturado (throttling), sin credenciales o `S3_BUCKET` vacío |
+| El servicio no respondió a tiempo | 504 | `EXTERNAL_SERVICE_TIMEOUT` | Pasó `TRANSCRIBE_TIMEOUT_MS`, `S3_TIMEOUT_MS` o `BEDROCK_TIMEOUT_MS` |
+
+```json
+{ "error": { "message": "Amazon Bedrock did not respond in time", "code": "EXTERNAL_SERVICE_TIMEOUT", "requestId": "…" } }
+```
+
+Cada falla queda en el log (nivel `error`) con el `reqId` de la petición, el servicio (`provider`: `transcribe`, `bedrock` o `s3`), la operación, la duración y el nombre del error, **sin credenciales**:
+
+```
+ERROR: External service call failed {"reqId":"…","provider":"bedrock","operation":"InvokeModel","durationMs":491,"status":504,"code":"EXTERNAL_SERVICE_TIMEOUT","errorName":"APIConnectionTimeoutError"}
+```
+
+En el sondeo en segundo plano no hay petición: la línea lleva el `recordingId` en lugar del `reqId`, y la grabación sigue en `PROCESSING` para el siguiente intento.
+
+**Cómo probar las fallas** (cambia el `.env` y reinicia el API):
+
+| Cambio en el `.env` | Resultado esperado |
+| --- | --- |
+| `AWS_SECRET_ACCESS_KEY` con un valor inventado | `process` y `summarize` responden 502 `EXTERNAL_SERVICE_ERROR` |
+| `BEDROCK_TIMEOUT_MS=1` | `summarize` responde 504 `EXTERNAL_SERVICE_TIMEOUT` |
+| `TRANSCRIBE_TIMEOUT_MS=1` | `process` responde 504 `EXTERNAL_SERVICE_TIMEOUT` |
+| `BEDROCK_BASE_URL=http://localhost:9` | `summarize` responde 503 `EXTERNAL_SERVICE_UNAVAILABLE` |
+| `S3_BUCKET=` (vacía) | Los endpoints de AWS responden 503 `EXTERNAL_SERVICE_UNAVAILABLE` |
+
+**Paso a paso para probarlo con tu cuenta de AWS.** Los dos servicios se pagan por uso y la capa gratuita de AWS cubre las pruebas del proyecto; un resumen con Claude Haiku cuesta fracciones de centavo.
+
+1. Crea una cuenta en <https://aws.amazon.com/free> (pide una tarjeta, pero la capa gratuita cubre las pruebas). Trabaja en la región **us-east-1 (N. Virginia)**.
+2. **Habilita Claude Haiku 4.5 en Bedrock:** en la consola de Amazon Bedrock, abre el catálogo de modelos (*Model catalog*), busca *Claude Haiku 4.5* de Anthropic y solicita el acceso. La primera vez, Anthropic pide un formulario corto de uso. Espera a que diga *Access granted*.
+3. **Crea un usuario de IAM solo para el API** (nunca uses las llaves de la cuenta principal): en IAM → *Users* → *Create user*, sin acceso a la consola, y adjúntale la política de [docs/aws/iam-policy.json](docs/aws/iam-policy.json) (ver [Almacenamiento de archivos](#almacenamiento-de-archivos)).
+4. En el usuario, *Security credentials* → *Create access key* (tipo *Application running outside AWS*) y copia las dos llaves.
+5. En tu `.env`: `AWS_REGION=us-east-1`, `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY` con las llaves del paso 4, `S3_BUCKET` con tu bucket y, si quieres, los tiempos límite. `BEDROCK_MODEL_ID` ya trae el perfil de Claude Haiku 4.5.
+6. Reinicia el API y sigue el flujo de arriba: subir el audio, `process`, esperar `DONE` y `summarize`. En la BD quedan la `Transcription` y el `Summary`.
+
+**Infraestructura.** El bucket (`recall-audio-dev`, `us-east-1`) es privado (Block Public Access), cifrado con SSE-S3 y tiene CORS que permite `PUT` desde `http://localhost:3000`; para otro dominio hay que agregarlo al CORS del bucket. El usuario de AWS necesita `s3:PutObject`, `s3:GetObject` y `s3:DeleteObject` sobre el bucket, `transcribe:StartTranscriptionJob` y `transcribe:GetTranscriptionJob`, y `bedrock:InvokeModel` sobre el perfil de inferencia **y** sobre el modelo base (`arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`): con solo el perfil, Bedrock responde acceso denegado. Es la política de `recall-api-dev`, en [docs/aws/iam-policy.json](docs/aws/iam-policy.json). Claude Haiku 5.5 no está disponible en la cuenta todavía; cuando lo esté basta con cambiar `BEDROCK_MODEL_ID`.
 
 ## Correo
 
