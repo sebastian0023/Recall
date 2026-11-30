@@ -4,8 +4,8 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { ApiError } from "../lib/apiError.js";
 import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
-import { belongsTo, mediaFormatOf, objectExists, s3Uri, transcriptKey } from "../lib/storage.js";
-import { callExternal } from "./external.js";
+import { belongsTo, mediaFormatOf, transcriptKey } from "../lib/audio.js";
+import { assertS3Storage, exists, s3Uri } from "./storage.service.js";
 import { getJob, readResult, startJob } from "./transcribe.client.js";
 
 // Los trabajos que lanza el API se llaman recall-<recordingId>-<timestamp>. Los transcribeJobId de otro formato
@@ -34,6 +34,7 @@ export function isOurJob(jobId: string | null): jobId is string {
 // Lanza el trabajo de Amazon Transcribe y deja la grabación en PROCESSING. El resultado se guarda
 // cuando el trabajo termina (watchTranscription en segundo plano, o syncTranscription al consultar la grabación)
 export async function startTranscription(recording: RecordingRef, hasTranscription: boolean, log: Logger) {
+    assertS3Storage("Transcription with Amazon Transcribe");
     if (recording.status === "PROCESSING") throw new ApiError(409, "Recording is already being processed");
     if (hasTranscription) throw new ApiError(409, "Recording already has a transcription");
     if (!belongsTo(recording.s3Key, recording.userId)) {
@@ -41,7 +42,7 @@ export async function startTranscription(recording: RecordingRef, hasTranscripti
     }
     const mediaFormat = mediaFormatOf(recording.s3Key);
     if (!mediaFormat) throw new ApiError(400, "Unsupported audio format");
-    if (!(await callExternal("s3", "HeadObject", log, () => objectExists(recording.s3Key)))) {
+    if (!(await exists(recording.s3Key, log))) {
         throw new ApiError(409, "The audio file is not in S3 yet; upload it with the URL from /recordings/upload-url");
     }
 

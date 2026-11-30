@@ -1,4 +1,5 @@
 import cookieParser from "cookie-parser";
+import { env } from "./config/env.js";
 import cors from "cors";
 import express from "express";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import { requestLogger } from "./middlewares/requestLogger.js";
 import routes from "./routes/index.js";
+import storageRoutes from "./routes/storage.routes.js";
 import viewRoutes from "./routes/view.routes.js";
 
 const app = express();
@@ -20,7 +22,7 @@ app.set("views", path.join(root, "views"));
 
 // Primero, para que cada petición (incluidos los errores y los 404) tenga su línea de log y su X-Request-Id
 app.use(requestLogger);
-app.use(cors({ exposedHeaders: ["X-Request-Id"] }));
+app.use(cors({ origin: env.CORS_ORIGINS, credentials: true, exposedHeaders: ["X-Request-Id", "Content-Disposition"] }));
 app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(path.join(root, "public")));
@@ -60,6 +62,7 @@ app.get("/health", (_req, res) => {
 app.use("/docs", docsRouter);
 
 app.use("/api/v1", routes);
+app.use("/storage", storageRoutes);
 app.use(viewRoutes);
 
 app.use(notFound);

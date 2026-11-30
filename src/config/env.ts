@@ -80,6 +80,25 @@ if (!LOG_LEVELS.includes(LOG_LEVEL as LogLevel)) {
 // Sin S3_BUCKET la integración queda apagada y sus endpoints responden 503
 const S3_BUCKET = process.env.S3_BUCKET ?? "";
 
+const STORAGE_DRIVER = (process.env.STORAGE_DRIVER || "s3").toLowerCase();
+if (STORAGE_DRIVER !== "s3" && STORAGE_DRIVER !== "local") {
+  throw new Error(`STORAGE_DRIVER is invalid ("${process.env.STORAGE_DRIVER}"); use s3 or local`);
+}
+const LOCAL_STORAGE_DIR = process.env.LOCAL_STORAGE_DIR || "uploads";
+const FILE_URL_TTL = duration("FILE_URL_TTL", "5m").seconds;
+
+const CORS_ORIGINS = (process.env.CORS_ORIGINS || APP_URL)
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+for (const origin of CORS_ORIGINS) {
+  try {
+    new URL(origin);
+  } catch {
+    throw new Error(`CORS_ORIGINS has an invalid URL ("${origin}"); use a comma-separated list like http://localhost:5173,https://app.example.com`);
+  }
+}
+
 function positiveInt(name: string, fallback: number, { min = 1, max = 3_600_000 } = {}): number {
   const raw = process.env[name];
   if (raw === undefined || raw === "") return fallback;
@@ -138,6 +157,10 @@ export const env = {
   TRANSCRIBE_LANGUAGE,
   // Perfil de inferencia de Bedrock (Claude Haiku 4.5 en us-east-1 por defecto)
   BEDROCK_MODEL_ID: process.env.BEDROCK_MODEL_ID || "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+  STORAGE_DRIVER: STORAGE_DRIVER as "s3" | "local",
+  LOCAL_STORAGE_DIR,
+  FILE_URL_TTL,
+  CORS_ORIGINS,
   TRANSCRIBE_TIMEOUT_MS,
   S3_TIMEOUT_MS,
   BEDROCK_TIMEOUT_MS,
