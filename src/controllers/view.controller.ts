@@ -14,7 +14,7 @@ import type { SummaryTemplate } from "../models/summary.model.js";
 import { signToken } from "../lib/token.js";
 import { forgotPasswordBody, loginBody, registerBody, resetPasswordBody, verifyEmailBody } from "../schemas/auth.schema.js";
 import { createRecordingBody, summarizeBody, uploadUrlBody } from "../schemas/recording.schema.js";
-import { generateSummary } from "../services/summary.service.js";
+import { generateSummary, saveSummary } from "../services/summary.service.js";
 import { startTranscription, syncTranscription } from "../services/transcription.service.js";
 import { notifySummaryReady } from "./summary.controller.js";
 import {
@@ -359,7 +359,7 @@ export async function recordingSummarizeView(req: Request, res: Response) {
 
     const template: SummaryTemplate = input.data.template;
     const content = await generateSummary(recording.transcription, template, req.log);
-    const summary = await prisma.summary.create({ data: { recordingId: recording.id, template, content } });
+    const summary = await saveSummary(recording, template, content);
     await notifySummaryReady(recording, summary, req.log);
     res.redirect(`/recordings/${recording.id}?notice=summary_ready#summaries`);
 }

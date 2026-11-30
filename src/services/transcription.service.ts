@@ -5,6 +5,7 @@ import { ApiError } from "../lib/apiError.js";
 import { logger } from "../lib/logger.js";
 import { prisma } from "../lib/prisma.js";
 import { belongsTo, mediaFormatOf, transcriptKey } from "../lib/audio.js";
+import { notifyRecordingStatus } from "../realtime/notifications.js";
 import { assertS3Storage, exists, s3Uri } from "./storage.service.js";
 import { getJob, readResult, startJob } from "./transcribe.client.js";
 
@@ -64,6 +65,7 @@ export async function startTranscription(recording: RecordingRef, hasTranscripti
         where: { id: recording.id },
         data: { status: "PROCESSING", transcribeJobId: jobName, errorMessage: null },
     });
+    notifyRecordingStatus(updated);
     watchTranscription(recording.id);
     return updated;
 }
@@ -84,10 +86,11 @@ export async function syncTranscription(recording: RecordingRef, log: Logger = l
         const job = await getJob(jobName, log);
 
         if (job.status === "FAILED") {
-            await prisma.recording.update({
+            const failed = await prisma.recording.update({
                 where: { id: recording.id },
                 data: { status: "FAILED", errorMessage: job.failureReason?.slice(0, 1000) ?? "Transcription failed" },
             });
+            notifyRecordingStatus(failed);
             log.warn({ recordingId: recording.id, jobName, reason: job.failureReason }, "Transcription job failed");
             return true;
         }
@@ -97,7 +100,7 @@ export async function syncTranscription(recording: RecordingRef, log: Logger = l
         const lastEndMs = segments.at(-1)?.endMs ?? 0;
 
         // upsert: si la transcripción ya existe (otra consulta ganó la carrera) no falla
-        await prisma.$transaction([
+        const [, done] = await prisma.$transaction([
             prisma.transcription.upsert({
                 where: { recordingId: recording.id },
                 create: {
@@ -117,6 +120,7 @@ export async function syncTranscription(recording: RecordingRef, log: Logger = l
                 },
             }),
         ]);
+        notifyRecordingStatus(done);
         log.info({ recordingId: recording.id, jobName, segments: segments.length }, "Transcription saved");
         return true;
     } catch (err) {

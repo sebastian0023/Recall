@@ -20,6 +20,9 @@ code { font-size: 0.9em; background: #efefea; padding: 0 4px; border-radius: 4px
 .user-chip { display: inline-flex; align-items: center; gap: 8px; }
 .avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); }
 .player { width: 100%; max-width: 560px; }
+.live-badge { font-size: 0.85rem; }
+.live-flash { animation: live-flash 1.5s ease-out; }
+@keyframes live-flash { from { background: #fef0c7; } to { background: transparent; } }
 
 .container { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
 .footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 24px 16px; }

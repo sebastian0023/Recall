@@ -1,16 +1,17 @@
 <p><a href="/recordings">← Grabaciones</a></p>
 
-{{#if processing}}<meta http-equiv="refresh" content="10">{{/if}}
 <h1>{{recording.title}}</h1>
-<p>{{> status status=recording.status}}{{#if processing}} <span class="muted">· Transcribiendo con Amazon Transcribe… la página se actualiza cada 10 s</span>{{/if}}</p>
+<div data-live="status">
+  <p>{{> status status=recording.status}}{{#if processing}} <span class="muted">· Transcribiendo con Amazon Transcribe… el estado se actualiza solo</span>{{/if}} <span class="live-badge muted" data-live-badge hidden></span></p>
 
-{{#if canProcess}}
-  <form class="actions" method="post" action="/recordings/{{recording.id}}/process">
-    <button type="submit">Transcribir</button>
-  </form>
-{{/if}}
+  {{#if canProcess}}
+    <form class="actions" method="post" action="/recordings/{{recording.id}}/process">
+      <button type="submit">Transcribir</button>
+    </form>
+  {{/if}}
+</div>
 
-<dl class="meta">
+<dl class="meta" data-live="meta">
   <dt>Usuario</dt><dd>{{recording.user.name}} <span class="muted">({{recording.user.email}})</span></dd>
   <dt>Duración</dt><dd>{{duration recording.durationSec}}</dd>
   <dt>Archivo (S3)</dt><dd>{{#if recording.s3Key}}<code>{{recording.s3Key}}</code>{{else}}<span class="muted">Sin audio</span>{{/if}}</dd>
@@ -21,12 +22,15 @@
   {{/if}}
 </dl>
 
+<section data-live="audio">
 {{#if hasAudio}}
   <h2>Audio</h2>
   <audio class="player" controls preload="metadata" src="/recordings/{{recording.id}}/audio"></audio>
   <p><a href="/recordings/{{recording.id}}/audio?download=true">Descargar audio</a>{{#with recording.audioFile}} <span class="muted">· {{originalName}} · {{mimeType}}</span>{{/with}}</p>
 {{/if}}
+</section>
 
+<section data-live="transcription">
 <h2>Transcripción</h2>
 {{#with recording.transcription}}
   <p class="muted">Idioma: {{language}}</p>
@@ -45,7 +49,9 @@
 {{else}}
   <p class="empty">Esta grabación todavía no tiene transcripción.</p>
 {{/with}}
+</section>
 
+<section data-live="summaries">
 <h2 id="summaries">Resúmenes ({{recording.summaries.length}})</h2>
 {{#if canSummarize}}
   <form class="actions" method="post" action="/recordings/{{recording.id}}/summarize" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Generando…';">
@@ -67,3 +73,7 @@
 {{else}}
   <p class="empty">Sin resúmenes.</p>
 {{/if}}
+</section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/recording-live.js" data-recording-id="{{recording.id}}"></script>

@@ -1,6 +1,8 @@
 import type { Logger } from "pino";
 import { env } from "../config/env.js";
 import { ApiError } from "../lib/apiError.js";
+import { prisma } from "../lib/prisma.js";
+import { notifySummaryCreated } from "../realtime/notifications.js";
 import type { SummaryTemplate } from "../models/summary.model.js";
 import type { TranscriptSegment } from "../models/transcription.model.js";
 import { summarize } from "./bedrock.client.js";
@@ -20,6 +22,12 @@ function clock(ms: number): string {
 function transcriptText(fullText: string, segments: TranscriptSegment[] | null): string {
     if (!segments?.length) return fullText;
     return segments.map((s) => `[${clock(s.startMs)}] ${s.speaker}: ${s.text}`).join("\n");
+}
+
+export async function saveSummary(recording: { id: string; userId: string }, template: SummaryTemplate, content: string) {
+    const summary = await prisma.summary.create({ data: { recordingId: recording.id, template, content } });
+    notifySummaryCreated(summary, recording);
+    return summary;
 }
 
 export async function generateSummary(

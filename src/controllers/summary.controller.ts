@@ -6,6 +6,7 @@ import { assertCanAccess, currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 import type { CreateSummaryInput, SummaryTemplate, UpdateSummaryInput } from "../models/summary.model.js";
 import { sendSummaryReadyEmail } from "../services/mail.service.js";
+import { saveSummary } from "../services/summary.service.js";
 
 async function findSummaryOr404(id: string, req: Request) {
     const summary = await prisma.summary.findUnique({
@@ -65,9 +66,7 @@ export async function createSummary(req: Request, res: Response) {
     if (!recording) throw new ApiError(404, "Recording not found");
     assertCanAccess(currentUser(req), recording.userId);
 
-    const summary = await prisma.summary.create({
-        data: { recordingId, template, content },
-    });
+    const summary = await saveSummary(recording, template, content);
     await notifySummaryReady(recording, summary, req.log);
 
     res.status(201).json({

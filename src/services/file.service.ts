@@ -7,6 +7,7 @@ import { appLink } from "../lib/appLink.js";
 import { prisma } from "../lib/prisma.js";
 import { type FileAsset, type FileKind, type PublicFile, toPublicFile } from "../models/file.model.js";
 import type { ValidatedUpload } from "../middlewares/upload.js";
+import { notifyRecordingFile, notifyRecordingStatus } from "../realtime/notifications.js";
 import { getUrl, remove, removeMany, save, storageDriver } from "./storage.service.js";
 
 export function storageConfigured(): boolean {
@@ -70,6 +71,7 @@ export async function deleteRecordingAudio(recording: RecordingAudioRef, log: Lo
     ]);
     await removeStoredFiles([audio.key], log, { recordingId: recording.id, fileId: audio.file?.id });
     log.info({ recordingId: recording.id, fileId: audio.file?.id, kind: "RECORDING_AUDIO" }, "File deleted");
+    notifyRecordingFile(recording, "deleted");
 }
 
 export async function deleteUserAvatar(userId: string, log: Logger) {
@@ -137,6 +139,8 @@ export async function attachRecordingAudio(recording: RecordingForUpload, upload
 
     const context = { fileId: file.id, kind: file.kind, sizeBytes: file.sizeBytes, recordingId: recording.id };
     const replaced = Boolean(previous || ownedKey);
+    notifyRecordingFile(recording, replaced ? "replaced" : "uploaded");
+    if (recording.status !== "UPLOADED") notifyRecordingStatus({ id: recording.id, userId: recording.userId, status: "UPLOADED" });
     if (replaced) log.info({ ...context, replacedFileId: previous?.id }, "File replaced");
     else log.info(context, "File uploaded");
     return { file, replaced };

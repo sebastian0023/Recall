@@ -43,4 +43,11 @@ export default tseslint.config(
     files: ["prisma/**"],
     rules: { "no-console": "off" },
   },
+  {
+    files: ["public/**/*.js"],
+    languageOptions: {
+      sourceType: "script",
+      globals: { ...globals.browser, io: "readonly" },
+    },
+  },
 );
