@@ -353,6 +353,28 @@ Desde las vistas no hace falta mandar el token: el navegador ya manda la cookie 
 
 **Logs.** Cada conexión y desconexión queda en `info` con `userId` y `socketId` ("Socket connected" / "Socket disconnected"); un rechazo queda en `warn` con el motivo ("Missing token", "Invalid token", "Token expired", "User not registered"). El token nunca se escribe en el log.
 
+### Eventos y rooms
+
+| Evento | Dirección | Quién lo recibe o lo envía | Disparado por | Contenido |
+| --- | --- | --- | --- | --- |
+| `recording:status` | servidor → cliente | `user:<dueño>`, `recording:<id>` y `role:admin` | `process` (→ `PROCESSING`), el fin del trabajo de Transcribe en el sondeo en segundo plano (→ `DONE` / `FAILED`) y subir audio nuevo (→ `UPLOADED`) | `{ recordingId, status, errorMessage? }` |
+| `summary:created` | servidor → cliente | igual | `POST /recordings/:id/summarize`, `POST /summaries` y la vista | `{ recordingId, summaryId, template }` |
+| `recording:file` | servidor → cliente | igual | subir, reemplazar o borrar el audio | `{ recordingId, action }` (`uploaded`, `replaced`, `deleted`) |
+| `recording:join` / `recording:leave` | cliente → servidor | el dueño o un `ADMIN` | — | `{ recordingId }` → ack `{ ok: true }` o `{ ok: false, code }` |
+
+- Los eventos salen de [src/realtime/notifications.ts](src/realtime/notifications.ts) (`notifyRecordingStatus`, `notifySummaryCreated`, `notifyRecordingFile`), que se llaman desde los **servicios** (`transcription.service`, `summary.service`, `file.service`) **después** de guardar en la BD. Los nombres y payloads están tipados en [src/realtime/events.ts](src/realtime/events.ts).
+- Se emiten a las tres rooms en una sola llamada (`io.to([...])`), así un socket que está en varias recibe el evento **una vez**. Nunca se usa `io.emit` a todos.
+- Los payloads solo llevan ids, estado y plantilla: ni correos, ni tokens, ni llaves del almacenamiento.
+- `recording:join` ([src/realtime/rooms.ts](src/realtime/rooms.ts)) valida el id con zod y el permiso con `assertCanAccess`, las mismas reglas del API: `INVALID_ID`, `NOT_FOUND` o `FORBIDDEN`.
+- El estado completo sigue en REST: al reconectar, el cliente vuelve a pedir `GET /recordings/:id`.
+- **Vista de detalle:** ya no se recarga cada 10 s. [public/js/recording-live.js](public/js/recording-live.js) se conecta con la cookie, hace `recording:join` y, con cada evento, vuelve a pedir la página y reemplaza solo las secciones que cambian (estado, transcripción, resúmenes o audio), sin cortar el reproductor. Muestra "en vivo" o "sin conexión".
+
+```js
+socket.emit("recording:join", { recordingId }, (ack) => console.log(ack)); // { ok: true } | { ok: false, code: "FORBIDDEN" }
+socket.on("recording:status", ({ recordingId, status }) => console.log(recordingId, status));
+socket.on("summary:created", ({ summaryId, template }) => console.log(summaryId, template));
+```
+
 ## Correo
 
 El API manda correos con [nodemailer](https://nodemailer.com). En desarrollo se usa **Mailpit**, un servidor SMTP de pruebas que no necesita cuenta y guarda los correos para verlos en el navegador.
@@ -545,7 +567,7 @@ recall-api/
 │   ├── schema.prisma         # esquema de la base de datos
 │   ├── migrations/           # migraciones versionadas
 │   └── seed.ts               # datos de prueba (npm run seed)
-├── public/                   # CSS de las vistas
+├── public/                   # CSS de las vistas y js/recording-live.js (Socket.IO en el detalle)
 ├── views/                    # plantillas Handlebars (layouts/, recordings/, users/, login, register)
 ├── src/
 │   ├── index.ts              # conecta a la BD y arranca el servidor HTTP con Socket.IO en el mismo puerto
@@ -558,7 +580,7 @@ recall-api/
 │   ├── models/               # tipos TypeScript por entidad
 │   ├── controllers/          # lógica de cada endpoint (consultas con Prisma) + vistas
 │   ├── services/             # mail, storage (S3 o disco local), clientes de Transcribe y Bedrock
-│   ├── realtime/             # io.ts: Socket.IO (initRealtime, getIo) con autenticación por token o cookie
+│   ├── realtime/             # io.ts (Socket.IO autenticado), events.ts, notifications.ts y rooms.ts (recording:join)
 │   └── routes/               # un Router por módulo + index.ts + view.routes.ts
 ├── docker-compose.yml
 ├── Dockerfile

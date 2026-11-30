@@ -21,7 +21,7 @@ import type { CreateRecordInput, RecordingStatus, UpdateRecordInput } from "../m
 import type { SummaryTemplate } from "../models/summary.model.js";
 import { toPublicUser } from "../models/user.model.js";
 import { notifySummaryReady } from "./summary.controller.js";
-import { generateSummary } from "../services/summary.service.js";
+import { generateSummary, saveSummary } from "../services/summary.service.js";
 import { startTranscription, syncTranscription } from "../services/transcription.service.js";
 
 const RECORDING_DETAIL = {
@@ -234,7 +234,7 @@ export async function summarizeRecording(req: Request, res: Response) {
     if (!recording.transcription) throw new ApiError(409, "Recording has no transcription yet");
 
     const content = await generateSummary(recording.transcription, template, req.log);
-    const summary = await prisma.summary.create({ data: { recordingId: recording.id, template, content } });
+    const summary = await saveSummary(recording, template, content);
 
     await notifySummaryReady(recording, summary, req.log);
 
