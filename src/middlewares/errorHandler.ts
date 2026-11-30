@@ -1,4 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
+import multer from "multer";
+import { ERROR_CODES, formatBytes, ruleForField } from "../config/files.js";
 import { ApiError, type ErrorDetail } from "../lib/apiError.js";
 
 // Códigos de error de Prisma traducidos a status HTTP; la respuesta nunca expone el código de la BD
@@ -35,6 +37,22 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         if (err.status >= 500) req.log.error({ err }, err.message);
         else req.log.debug({ status: err.status, message: err.message, details: err.details }, "Request rejected");
         sendError(req, res, err.status, err.message, err.details, err.code);
+        return;
+    }
+
+    if (err instanceof multer.MulterError) {
+        const rule = ruleForField(err.field);
+        req.log.debug({ multerCode: err.code, field: err.field }, "Upload rejected");
+        if (err.code === "LIMIT_FILE_SIZE") {
+            const limit = rule ? `; the maximum is ${formatBytes(rule.maxBytes)}` : "";
+            sendError(req, res, 413, `File is too large${limit}`, undefined, ERROR_CODES.tooLarge);
+        } else if (err.code === "LIMIT_FILE_COUNT") {
+            sendError(req, res, 400, "Send a single file", undefined, ERROR_CODES.required);
+        } else if (err.code === "LIMIT_UNEXPECTED_FILE") {
+            sendError(req, res, 400, `Unexpected file field "${err.field ?? ""}"; send a single file in the expected field`, undefined, ERROR_CODES.required);
+        } else {
+            sendError(req, res, 400, "The multipart body has too many parts or fields", undefined, ERROR_CODES.required);
+        }
         return;
     }
 

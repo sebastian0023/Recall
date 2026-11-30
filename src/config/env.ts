@@ -114,6 +114,8 @@ const S3_TIMEOUT_MS = positiveInt("S3_TIMEOUT_MS", 10_000);
 const BEDROCK_TIMEOUT_MS = positiveInt("BEDROCK_TIMEOUT_MS", 60_000);
 const AWS_MAX_ATTEMPTS = positiveInt("AWS_MAX_ATTEMPTS", 2, { min: 1, max: 5 });
 const BEDROCK_MAX_RETRIES = positiveInt("BEDROCK_MAX_RETRIES", 1, { min: 0, max: 5 });
+const MAX_AUDIO_BYTES = positiveInt("MAX_AUDIO_BYTES", 25 * 1024 * 1024, { max: 500 * 1024 * 1024 });
+const MAX_AVATAR_BYTES = positiveInt("MAX_AVATAR_BYTES", 2 * 1024 * 1024, { max: 20 * 1024 * 1024 });
 const BEDROCK_BASE_URL = (process.env.BEDROCK_BASE_URL ?? "").replace(/\/+$/, "");
 if (BEDROCK_BASE_URL) {
   try {
@@ -165,6 +167,8 @@ export const env = {
   S3_TIMEOUT_MS,
   BEDROCK_TIMEOUT_MS,
   AWS_MAX_ATTEMPTS,
+  MAX_AUDIO_BYTES,
+  MAX_AVATAR_BYTES,
   BEDROCK_MAX_RETRIES,
   BEDROCK_BASE_URL,
 };

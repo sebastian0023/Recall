@@ -8,11 +8,14 @@ import {
     getRecordingSummaries,
     getRecordingTranscription,
     processRecording,
+    requireRecordingAccess,
     summarizeRecording,
     updateRecording,
+    uploadRecordingAudio,
 } from "../controllers/recording.controller.js";
 import { requireAuth } from "../middlewares/auth.js";
 import { requireVerifiedEmail } from "../middlewares/authorize.js";
+import { uploadSingle } from "../middlewares/upload.js";
 import { validate } from "../middlewares/validate.js";
 import { idParams } from "../schemas/common.schema.js";
 import {
@@ -235,6 +238,51 @@ router.patch("/:id", validate({ params: idParams, body: updateRecordingBody }), 
  *       404: { $ref: "#/components/responses/NotFound" }
  */
 router.delete("/:id", validate({ params: idParams }), deleteRecording);
+/**
+ * @openapi
+ * /recordings/{id}/audio:
+ *   put:
+ *     tags: [Recordings]
+ *     operationId: uploadRecordingAudio
+ *     summary: "Sube o reemplaza el audio de una grabación (multipart)"
+ *     description: |
+ *       Dueño o `ADMIN`, con **correo verificado**. El archivo pasa por el API y se guarda con un nombre que genera el servidor
+ *       (`recordings/<userId del dueño>/<uuid>.<extensión detectada>`); el nombre original solo se guarda como dato.
+ *
+ *       Si ya tenía audio, se reemplaza: el anterior se borra del almacenamiento y de la BD, se borra la transcripción
+ *       y la grabación vuelve a `UPLOADED`. Con la grabación en `PROCESSING` responde 409.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: "#/components/parameters/IdPath"
+ *     requestBody: { $ref: "#/components/requestBodies/AudioUpload" }
+ *     responses:
+ *       201:
+ *         description: "Archivo guardado; si ya había uno, se reemplazó"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/FileAssetEnvelope" }
+ *       400: { $ref: "#/components/responses/FileRequired" }
+ *       401: { $ref: "#/components/responses/Unauthorized" }
+ *       403: { $ref: "#/components/responses/RecordingForbidden" }
+ *       404: { $ref: "#/components/responses/NotFound" }
+ *       409:
+ *         description: "La grabación se está procesando"
+ *         content:
+ *           application/json:
+ *             schema: { $ref: "#/components/schemas/Error" }
+ *             example: { error: { message: "Recording is being processed; wait until it finishes to replace the audio", requestId: 3b9ca8e6-9c30-46e5-a12c-a4ebddb0e9d3 } }
+ *       413: { $ref: "#/components/responses/FileTooLarge" }
+ *       422: { $ref: "#/components/responses/InvalidFileType" }
+ *       503: { $ref: "#/components/responses/ExternalServiceUnavailable" }
+ */
+router.put(
+    "/:id/audio",
+    requireVerifiedEmail,
+    validate({ params: idParams }),
+    requireRecordingAccess,
+    uploadSingle("RECORDING_AUDIO"),
+    uploadRecordingAudio,
+);
 /**
  * @openapi
  * /recordings/{id}/process:

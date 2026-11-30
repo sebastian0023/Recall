@@ -3,7 +3,7 @@ import { ApiError } from "../lib/apiError.js";
 import { currentUser, isAdmin } from "../lib/permissions.js";
 import { prisma } from "../lib/prisma.js";
 import { toPublicUser, type UpdateUserInput } from "../models/user.model.js";
-import { removeStoredFiles } from "../services/file.service.js";
+import { publicFileOf, removeStoredFiles, setUserAvatar } from "../services/file.service.js";
 
 export async function getUsers(_req: Request, res: Response) {
     const users = await prisma.user.findMany({
@@ -27,6 +27,15 @@ export async function getUserById(req: Request, res: Response) {
     res.status(200).json({
         data: toPublicUser(user),
         message: "User found",
+    });
+}
+
+export async function uploadAvatar(req: Request, res: Response) {
+    const { file, replaced } = await setUserAvatar(req.params.id as string, req.upload!, req.log);
+
+    res.status(201).json({
+        data: await publicFileOf(file, req.log),
+        message: replaced ? "Avatar replaced" : "Avatar uploaded",
     });
 }
 
