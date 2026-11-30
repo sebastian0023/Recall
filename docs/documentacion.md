@@ -28,37 +28,37 @@
   <br>
   <img src="img/iteso-logo.png" alt="ITESO" width="150">
   <br><br><br><br>
-  <p style="font-size: 14pt">Entrega 3: Swagger, correos y logging (documento v4)</p>
+  <p style="font-size: 14pt">Entrega 4: servicio de terceros, archivos y tiempo real (documento v5)</p>
   <br>
   <p>Presentan</p>
   <p>Emilio Daniel Guzmán Seda</p>
   <p>Daniel Sebastián Macías Macías</p>
   <p>Profesor: Francisco Javier Sevilla Medina</p>
   <br>
-  <p>Fecha: martes 10 de noviembre de 2026</p>
+  <p>Fecha: domingo 29 de noviembre de 2026</p>
 </div>
 
 <div class="page-break"></div>
 
 # Proyecto Integrador — Recall
 
-**Documento del proyecto · versión 4** · Entrega 3: Swagger, correos y logging · 10 de noviembre de 2026
+**Documento del proyecto · versión 5** · Entrega 4: servicio de terceros, archivos y tiempo real · 29 de noviembre de 2026
 
-Recall es el REST API de una plataforma web que recibe audio de reuniones, clases y entrevistas, lo transcribe y genera resúmenes con IA, sin depender de un dispositivo dedicado. El MVP se mantiene lo más simple posible: un solo API en TypeScript con Express, PostgreSQL en Docker, autenticación propia con JWT, login opcional con Google, correos con nodemailer, logs con pino, documentación interactiva con Swagger y servicios de AWS (S3, Transcribe y Bedrock) para las siguientes entregas.
+Recall es el REST API de una plataforma web que recibe audio de reuniones, clases y entrevistas, lo transcribe y genera resúmenes con IA, sin depender de un dispositivo dedicado. El MVP se mantiene lo más simple posible: un solo API en TypeScript con Express, PostgreSQL en Docker, autenticación propia con JWT, login opcional con Google, correos con nodemailer, logs con pino, documentación interactiva con Swagger, servicios de AWS (S3, Transcribe y Claude en Bedrock) y tiempo real con Socket.IO.
 
-## Cambios respecto a la versión 3
+## Cambios respecto a la versión 4
 
-| Tema | Versión 3 | Versión 4 (esta entrega) |
+| Tema | Versión 4 | Versión 5 (esta entrega) |
 | --- | --- | --- |
-| Correos | No había | Servicio único con nodemailer; en desarrollo los correos se ven en Mailpit. Tres correos: verificación, recuperación de contraseña y «Tu resumen está listo» |
-| Verificación de correo | No había | `emailVerified` en User; subir y procesar audio exige el correo verificado (403 `EMAIL_NOT_VERIFIED`) |
-| Recuperar contraseña | Fuera del alcance | `forgot-password` y `reset-password` con un enlace de un solo uso que vence en 1 hora |
-| Tokens de un solo uso | No había | Tabla `AuthToken`: solo se guarda el sha256 del token, vence y sirve una sola vez |
-| Logging | `console.log` | pino: una línea por petición con su id (`X-Request-Id`), niveles por `LOG_LEVEL`, JSON en producción y redacción de secretos |
-| Documentación del API | Solo el README | Swagger (OpenAPI 3) en `/docs` con Authorize, generado desde comentarios `@openapi` junto a cada ruta |
-| Colección de Postman | 95 peticiones | 129 peticiones: carpetas de verificación de correo, recuperar contraseña y correo del proyecto, que leen los correos desde Mailpit |
-| Seed | 6 usuarios, todos verificados | 7 usuarios: se agrega Laura Sánchez con el correo sin verificar, para probar el 403 |
-| Base de datos | 4 tablas, 5 migraciones | 5 tablas (se agrega `AuthToken`), 6 migraciones |
+| Servicio de terceros | Planeado | Amazon Transcribe (transcripción con hablantes) y Claude Haiku 4.5 en Amazon Bedrock (resúmenes), en un solo módulo con tiempo límite, reintentos y errores 502/503/504 propios |
+| Almacenamiento | Solo la llave `s3Key` | `storage.service` con dos drivers: Amazon S3 (bucket privado) y disco local para desarrollo y CI. Las descargas usan URLs firmadas que vencen |
+| Archivos | No había | Tabla `FileAsset`; subida multipart del audio y de la foto de perfil con validación por contenido; audio privado, avatar público; borrado del archivo y de sus metadatos |
+| Tiempo real | No había | Socket.IO en el mismo puerto, autenticado con el mismo token o la cookie; eventos `recording:status`, `summary:created` y `recording:file`; rooms por usuario, grabación y administradores |
+| Vistas | La página se recargaba cada 10 s mientras se transcribía | El detalle se actualiza en vivo; reproductor de audio y avatar en el encabezado |
+| Base de datos | 5 tablas, 6 migraciones | 6 tablas (se agrega `FileAsset`), 7 migraciones; `Recording.s3Key` pasa a opcional |
+| Seed | Sin archivos | Dos avatares y un audio corto con voz en español, subidos con el mismo servicio de almacenamiento |
+| Colección de Postman | 129 peticiones | 173 peticiones: carpetas Archivos y Servicio de terceros. Se agrega `npm run socket:demo` para probar el tiempo real |
+| CI | Sin archivos | Corre con `STORAGE_DRIVER=local`, así la carpeta Archivos pasa sin credenciales de AWS |
 
 ## Datos generales
 
@@ -74,8 +74,8 @@ Recall es el REST API de una plataforma web que recibe audio de reuniones, clase
 
 | Nombre | Responsabilidades |
 | --- | --- |
-| Daniel Sebastián Macías Macías | Conexión a la BD, modelos y migraciones, CRUD con Prisma, validaciones con zod, manejo de errores, autenticación con JWT y bcrypt, login con Google. En la entrega 3: logging con pino, Swagger, servicio de correo, tokens de un solo uso, verificación, recuperación de contraseña y el correo «Tu resumen está listo» |
-| Emilio Daniel Guzmán Seda | Seed, vistas con Handlebars (incluido el registro), roles y permisos, colección de Postman y casos de seguridad, CI/CD (ESLint, SonarQube, Docker) y documento. En la entrega 3: pruebas de los flujos de correo y de los logs, corrección de `/docs` en Windows, revisión de `.env.example` y documento v4 |
+| Daniel Sebastián Macías Macías | Conexión a la BD, modelos y migraciones, CRUD con Prisma, validaciones con zod, manejo de errores, autenticación con JWT y bcrypt, login con Google. En la entrega 3: logging con pino, Swagger, servicio de correo, tokens de un solo uso, verificación, recuperación de contraseña y el correo «Tu resumen está listo». En la entrega 4: primera integración de S3, Amazon Transcribe y Claude en Bedrock, planeación de los issues y revisión de los PR |
+| Emilio Daniel Guzmán Seda | Seed, vistas con Handlebars (incluido el registro), roles y permisos, colección de Postman y casos de seguridad, CI/CD (ESLint, SonarQube, Docker) y documento. En la entrega 3: pruebas de los flujos de correo y de los logs, corrección de `/docs` en Windows, revisión de `.env.example` y documento v4. En la entrega 4 (issues #31 a #39): módulo del servicio de terceros, almacenamiento S3/local, modelo `FileAsset`, subida, descarga y borrado de archivos, Socket.IO con eventos y rooms, seed con archivos, colección, `socket:demo` y documento v5 |
 
 Ambos integrantes trabajan en ramas por funcionalidad que llegan a `main` mediante Pull Request.
 
@@ -87,30 +87,31 @@ En reuniones, clases y entrevistas se pierde información porque tomar notas y p
 
 ### Solución propuesta
 
-Recall permite subir un archivo de audio. El API lo guarda en Amazon S3, lo transcribe con Amazon Transcribe y genera un resumen con Amazon Bedrock. El usuario consulta y edita sus grabaciones, transcripciones y resúmenes desde el API o desde las vistas web.
+Recall permite subir un archivo de audio. El API lo guarda en Amazon S3, lo transcribe con Amazon Transcribe y genera un resumen con Claude Haiku 4.5 en Amazon Bedrock. El estado de la transcripción y los resúmenes nuevos llegan en vivo por Socket.IO. El usuario consulta y edita sus grabaciones, transcripciones y resúmenes desde el API o desde las vistas web.
 
 ### Alcance del MVP
 
 - Registro e inicio de sesión con correo y contraseña, o con Google.
 - Roles `USER` y `ADMIN`: cada usuario administra solo sus datos; el administrador ve todo.
-- CRUD de grabaciones; el archivo de audio se guarda en S3.
+- CRUD de grabaciones; el archivo de audio se guarda en S3 (privado) y cada usuario tiene una foto de perfil (pública).
 - Transcripción en español con Amazon Transcribe.
-- Resumen con Amazon Bedrock usando una de tres plantillas fijas: reunión, clase o entrevista.
+- Resumen con Claude Haiku 4.5 en Amazon Bedrock usando una de tres plantillas fijas: reunión, clase o entrevista.
+- Avisos en tiempo real del estado de la grabación y de los resúmenes nuevos.
 - Consulta y edición de transcripciones y resúmenes, desde el API y desde vistas web.
 
-### Esta entrega (Swagger, correos y logging)
+### Esta entrega (servicio de terceros, archivos y tiempo real)
 
-- Un solo módulo de correo (`src/services/mail.service.ts`) configurado con variables de entorno; en desarrollo los correos se ven en Mailpit.
-- Verificación de correo al registrarse, con reenvío y una regla: subir y procesar audio exige el correo verificado.
-- Recuperación de contraseña con un enlace de un solo uso, sin revelar qué correos existen.
-- Un correo propio del dominio: «Tu resumen está listo», al dueño de la grabación.
-- Logs con pino: una línea por petición, id de petición, niveles, errores con su stack y sin contraseñas ni tokens.
-- Documentación interactiva de todo el API con Swagger en `/docs`.
+- **Servicio de terceros:** Amazon Transcribe y Claude en Amazon Bedrock, llamados desde un solo módulo (`src/services/external.ts` y un cliente por servicio) con tiempo límite, reintentos acotados y errores propios: 502 `EXTERNAL_SERVICE_ERROR`, 503 `EXTERNAL_SERVICE_UNAVAILABLE` y 504 `EXTERNAL_SERVICE_TIMEOUT`.
+- **Almacenamiento:** `src/services/storage.service.ts`, el único lugar que habla con S3, con un driver local para desarrollo y CI. Bucket privado, usuario de IAM con la política mínima y URLs firmadas que vencen.
+- **Archivos:** metadatos en la tabla `FileAsset`; subida multipart del audio (25 MB) y del avatar (2 MB) validada por el contenido; audio privado y avatar público; descarga y borrado.
+- **Tiempo real:** Socket.IO en el mismo puerto, autenticado con el mismo token; eventos de estado, de resúmenes y de archivos a las rooms del dueño, de la grabación y de los administradores; `recording:join` con permisos.
+- **Seed, colección y demo:** archivos de ejemplo en el seed, carpetas nuevas en la colección y `npm run socket:demo` para ver los eventos desde la terminal.
 
 ### Fuera del alcance
 
 - Carpetas, etiquetas y plantillas personalizadas.
-- Transcripción en tiempo real del audio, aplicación móvil y compartir grabaciones.
+- Transcripción en vivo mientras se graba (aquí se transcribe el archivo ya subido), aplicación móvil y compartir grabaciones.
+- Subida resumible o por partes de archivos grandes: el máximo de 25 MB cubre una reunión de más de 20 minutos en mp3.
 - Colas para enviar correos en segundo plano y reintentos automáticos.
 - Enviar los logs a un servicio externo o guardarlos en archivos: por ahora salen por la salida estándar.
 - Despliegue en la nube: el proyecto corre en local (la imagen Docker queda lista para un despliegue futuro).
@@ -170,8 +171,12 @@ Recall toma como referencia principal a Plaud, pero elimina la dependencia de ha
 | swagger-jsdoc, swagger-ui-express | Generar la especificación OpenAPI desde comentarios `@openapi` y servirla en `/docs` | Entrega 3 (esta) |
 | eslint, typescript-eslint | Linter de TypeScript (también corre en CI) | Entrega 1 |
 | tsx, typescript | Ejecución en desarrollo, seed y compilación | Planeación |
-| multer, @aws-sdk/client-s3 | Recibir el audio y subirlo a S3 | Siguiente entrega |
-| @aws-sdk/client-transcribe, client-bedrock-runtime | Transcribir y resumir | Siguientes entregas |
+| @aws-sdk/client-s3, @aws-sdk/s3-request-presigner | Guardar, leer y borrar archivos en S3 y firmar URLs que vencen | Entrega 4 (esta) |
+| @aws-sdk/client-transcribe | Lanzar y consultar los trabajos de Amazon Transcribe | Entrega 4 (esta) |
+| @anthropic-ai/bedrock-sdk | SDK oficial de Anthropic para llamar a Claude en Amazon Bedrock | Entrega 4 (esta) |
+| multer, file-type | Recibir el archivo multipart en memoria y detectar su tipo real por los primeros bytes | Entrega 4 (esta) |
+| socket.io, cookie | Servidor de tiempo real en el mismo puerto y lectura de la cookie de sesión en el handshake | Entrega 4 (esta) |
+| socket.io-client | Cliente de consola de `npm run socket:demo` (solo desarrollo) | Entrega 4 (esta) |
 
 El login con Google no usa una librería: el API habla directamente con los endpoints de autorización y de token de Google con `fetch`.
 
@@ -180,9 +185,9 @@ El login con Google no usa una librería: el API habla directamente con los endp
 | Servicio | Uso |
 | --- | --- |
 | Google (OAuth 2.0 / OpenID Connect) | Login opcional con una cuenta de Google. Se activa con tres variables de entorno |
-| Amazon S3 | Guardar los archivos de audio en un bucket privado (siguiente entrega) |
-| Amazon Transcribe | Transcripción por lotes en español (es-US o es-MX) con separación de hablantes |
-| Amazon Bedrock | Generar el resumen con un modelo de lenguaje a partir de la plantilla elegida |
+| Amazon S3 | Bucket privado `recall-audio-dev` (us-east-1, SSE-S3, Block Public Access) para el audio, las fotos de perfil y el JSON de Transcribe |
+| Amazon Transcribe | Transcripción por lotes en español (`TRANSCRIBE_LANGUAGE`, por defecto es-US) con identificación de hasta 10 hablantes |
+| Amazon Bedrock | Claude Haiku 4.5 (perfil de inferencia `us.anthropic.claude-haiku-4-5-20251001-v1:0`) genera el resumen a partir de la plantilla elegida |
 
 ### Alternativas investigadas
 
@@ -195,8 +200,10 @@ El login con Google no usa una librería: el API habla directamente con los endp
 | Autenticación | JWT propio con bcrypt | Amazon Cognito, Auth0, sesiones en servidor |
 | Login con proveedor | Google con OAuth 2.0 directo | Passport.js, Cognito Hosted UI |
 | Transcripción | Amazon Transcribe | OpenAI Whisper, Deepgram, AssemblyAI |
-| Resúmenes | Amazon Bedrock | OpenAI API, Ollama local |
-| Almacenamiento | Amazon S3 | Cloudflare R2, MinIO |
+| Resúmenes | Claude Haiku 4.5 en Amazon Bedrock | OpenAI API, Ollama local, Claude por la API directa de Anthropic |
+| Almacenamiento | Amazon S3 (y disco local en desarrollo) | Cloudflare R2, MinIO, guardar el archivo en la BD |
+| Validación de archivos | file-type (por contenido) | Confiar en la extensión o en el `Content-Type` del cliente |
+| Tiempo real | Socket.IO | WebSocket nativo (`ws`), Server-Sent Events, recargar la página cada cierto tiempo |
 | Correo | nodemailer + Mailpit | Resend, SendGrid, Amazon SES, Ethereal, Mailtrap |
 | Logging | pino | winston, log4js, morgan |
 
@@ -212,24 +219,26 @@ El API corre en la máquina del desarrollador y se conecta a PostgreSQL en Docke
 
 - **Rutas** (`src/routes/`): definen los endpoints de cada módulo bajo `/api/v1` y las rutas de las vistas, y aplican los middlewares.
 - **Middlewares** (`src/middlewares/`): `requestLogger` (línea por petición e id), `requireAuth` y `viewAuth` (verifican el JWT), `requireRole`, `requireSelfOrAdmin` y `requireVerifiedEmail` (permisos), `validate` (zod), `notFound` (404) y `errorHandler` (respuesta de error uniforme y log del error).
-- **Servicios** (`src/services/`): el módulo de correo y sus plantillas.
+- **Servicios** (`src/services/`): correo y sus plantillas; almacenamiento (`storage.service`); archivos (`file.service`); clientes de Transcribe y Bedrock con su manejo de errores (`external.ts`); transcripción y resúmenes.
+- **Tiempo real** (`src/realtime/`): `io.ts` monta Socket.IO y autentica cada conexión; `notifications.ts` emite los eventos; `rooms.ts` atiende `recording:join`.
 - **Controladores** (`src/controllers/`): reciben la petición validada, revisan permisos, consultan la BD con Prisma y responden JSON o renderizan una vista.
 - **Modelos** (`prisma/schema.prisma` y `src/models/`): esquema de la BD y tipos de entrada de cada entidad.
 - **Vistas** (`views/`): plantillas Handlebars con un layout base y navegación.
 
-### Flujo de procesamiento (siguientes entregas)
+### Flujo de procesamiento
 
-- `POST /recordings` recibe el audio, lo sube a S3 y crea la grabación con estado UPLOADED.
-- `POST /recordings/:id/process` inicia un trabajo en Transcribe y cambia el estado a PROCESSING (hoy solo cambia el estado).
-- Cuando el trabajo termina, el API guarda la transcripción, pide el resumen a Bedrock, lo guarda y cambia el estado a DONE (o FAILED si algo falla).
+1. `PUT /recordings/:id/audio` recibe el archivo (multipart), revisa su tipo por el contenido, lo guarda con un nombre generado por el servidor y crea su `FileAsset`. La grabación queda en `UPLOADED` y se emite `recording:file`.
+2. `POST /recordings/:id/process` lanza un trabajo de Amazon Transcribe sobre el audio en S3, cambia el estado a `PROCESSING` y emite `recording:status`.
+3. Un sondeo en segundo plano consulta el trabajo cada 15 segundos. Cuando termina, guarda la transcripción con sus segmentos por hablante, cambia el estado a `DONE` (o `FAILED`) y emite `recording:status`. Si el servidor se reinicia, retoma los trabajos pendientes.
+4. `POST /recordings/:id/summarize` manda la transcripción a Claude en Bedrock con la plantilla elegida, guarda el resumen, emite `summary:created` y avisa al dueño por correo.
 
 ## Base de datos
 
-La base de datos es relacional (PostgreSQL 17) con 5 tablas definidas en `prisma/schema.prisma`. Las llaves primarias son UUID y las 6 migraciones están versionadas en `prisma/migrations`. El diagrama se actualizó: User tiene `emailVerified` y la tabla nueva `AuthToken` guarda los enlaces de un solo uso.
+La base de datos es relacional (PostgreSQL 17) con 6 tablas definidas en `prisma/schema.prisma`. Las llaves primarias son UUID y las 7 migraciones están versionadas en `prisma/migrations`. En esta entrega se agrega la tabla `FileAsset` (migración `file_assets`), con una relación 1:1 opcional desde `Recording` (audio) y desde `User` (avatar); `Recording.s3Key` pasa a opcional para crear una grabación sin audio y subirlo después.
 
 ![Diagrama entidad-relación](img/er.png)
 
-<p class="caption">Diagrama entidad-relación · 5 tablas en PostgreSQL</p>
+<p class="caption">Diagrama entidad-relación de la versión 4 · en la versión 5 se agrega <code>FileAsset</code> (ver Modelo FileAsset)</p>
 
 ### Modelo User
 
@@ -254,6 +263,21 @@ La base de datos es relacional (PostgreSQL 17) con 5 tablas definidas en `prisma
 | `expiresAt` | fecha | Vencimiento (`VERIFY_TOKEN_TTL` o `RESET_TOKEN_TTL`) |
 | `usedAt` | fecha, opcional | Se llena al usarlo; un token con `usedAt` ya no sirve |
 
+### Modelo FileAsset
+
+| Campo | Tipo | Notas |
+| --- | --- | --- |
+| `id` | UUID | Llave primaria |
+| `key` | texto, único | Llave en el almacenamiento, generada por el servidor: `recordings/<userId>/<uuid>.<ext>` o `avatars/<userId>/<uuid>.<ext>`. Nunca sale en una respuesta |
+| `kind` | enum `RECORDING_AUDIO` · `AVATAR` | Tipo de archivo |
+| `originalName` | texto | Nombre con el que se subió; solo se guarda como dato |
+| `mimeType` | texto | El detectado por el contenido, no el que manda el cliente |
+| `sizeBytes` | entero | Tamaño en bytes |
+| `ownerId` | UUID | Dueño del archivo (`User`) |
+| `createdAt` | fecha | Automático |
+
+El archivo **nunca** se guarda en la base de datos: solo sus metadatos. En las respuestas se usa `toPublicFile`, que regresa `{ id, originalName, mimeType, sizeBytes, url, createdAt }`.
+
 ### Relaciones
 
 | Relación | Cardinalidad | Explicación |
@@ -262,14 +286,17 @@ La base de datos es relacional (PostgreSQL 17) con 5 tablas definidas en `prisma
 | Recording → Transcription | 1 : 1 | Una grabación tiene a lo más una transcripción; `recordingId` es único. |
 | Recording → Summary | 1 : N | Una grabación puede tener varios resúmenes, por ejemplo uno por plantilla. |
 | User → AuthToken | 1 : N | Un usuario puede tener tokens de verificación y de recuperación; solo uno vigente por propósito. |
+| User → FileAsset | 1 : N | Un usuario es dueño de sus archivos (`ownerId`). |
+| Recording → FileAsset | 1 : 1 opcional | El audio de la grabación (`Recording.audioFileId`, único). |
+| User → FileAsset (avatar) | 1 : 1 opcional | La foto de perfil (`User.avatarFileId`, único). |
 
 ### Índices y reglas
 
-- Índices únicos: `User.email`, `Transcription.recordingId` y `AuthToken.tokenHash`. Un duplicado responde 409.
-- Índices de búsqueda: `Recording.userId`, `Summary.recordingId` y `AuthToken(userId, purpose)`.
+- Índices únicos: `User.email`, `User.avatarFileId`, `Recording.audioFileId`, `FileAsset.key`, `Transcription.recordingId` y `AuthToken.tokenHash`. Un duplicado responde 409.
+- Índices de búsqueda: `Recording.userId`, `Summary.recordingId`, `FileAsset.ownerId` y `AuthToken(userId, purpose)`.
 - `Recording.status` es un enum: UPLOADED, PROCESSING, DONE, FAILED. `Summary.template` es un enum: MEETING, CLASS, INTERVIEW. `User.role` es un enum: USER, ADMIN.
 - Los fragmentos por hablante se guardan en un campo JSON (`segments`) para no crear una tabla extra.
-- El audio no se guarda en la base de datos, solo su llave en S3 (`s3Key`).
+- Los archivos no se guardan en la base de datos, solo sus metadatos en `FileAsset` y la llave del audio en `s3Key`.
 
 ### Política de borrado
 
@@ -277,8 +304,9 @@ Borrado físico resuelto en el código. Las llaves foráneas son RESTRICT, así 
 
 | Se elimina | Qué pasa |
 | --- | --- |
-| Recording | Se borran sus resúmenes y su transcripción y después la grabación, en una transacción. Responde 204. |
-| User | Si tiene grabaciones no se elimina: responde 409. Primero hay que borrar sus grabaciones. |
+| Recording | Se borran sus resúmenes, su transcripción, la grabación y el `FileAsset` de su audio, en una transacción. Después se borran del almacenamiento el audio y el JSON de Transcribe. Responde 204. |
+| User | Si tiene grabaciones no se elimina: responde 409. Si no, se borran sus `FileAsset` (el avatar) y el usuario en una transacción, y luego sus archivos del almacenamiento. |
+| Audio o avatar | `DELETE /recordings/:id/audio` y `DELETE /users/:id/avatar` borran el `FileAsset` y el archivo; la grabación o el usuario se quedan. |
 | Transcription / Summary | Se eliminan directamente (no tienen dependientes). Responde 204. |
 
 ## Autenticación
@@ -368,7 +396,7 @@ Un token inventado, vencido o ya usado responde **400** con un mensaje claro: `I
 - `POST /auth/verify-email` con `{ "token": "…" }` (o abrir el enlace en la vista) marca el correo como verificado y responde 200.
 - `POST /auth/resend-verification` (con sesión) invalida el enlace anterior y manda uno nuevo. **Si el correo ya está verificado responde 200 sin enviar nada.**
 - Quien entra con Google queda verificado, porque Google exige `email_verified`.
-- **Qué puede hacer un usuario sin verificar:** iniciar sesión, ver y editar su perfil, y ver, editar y borrar sus grabaciones. **No puede subir ni procesar audio** (`POST /recordings` y `POST /recordings/:id/process`). Esas rutas usan el middleware reutilizable `requireVerifiedEmail`, que responde 403 con un código que el cliente puede distinguir:
+- **Qué puede hacer un usuario sin verificar:** iniciar sesión, ver y editar su perfil, y ver, editar y borrar sus grabaciones. **No puede subir ni procesar audio** (`POST /recordings`, `PUT /recordings/:id/audio`, `POST /recordings/upload-url`, `process` y `summarize`). Esas rutas usan el middleware reutilizable `requireVerifiedEmail`, que responde 403 con un código que el cliente puede distinguir:
 
 ```json
 { "error": { "message": "Verifica tu correo para realizar esta acción", "code": "EMAIL_NOT_VERIFIED", "requestId": "…" } }
@@ -402,15 +430,91 @@ El nivel mínimo se elige con `LOG_LEVEL` en el `.env` (`info` por defecto). Par
 
 ### Qué no se registra
 
-Nunca se escriben contraseñas, tokens de sesión, tokens de verificación o de restablecimiento, el encabezado `Authorization` ni las cookies. No se confía en que nadie los imprima: el logger tiene configurada la **redacción** (`redact`) de `password`, `passwordHash`, `token`, `accessToken`, `authorization`, `cookie` y `set-cookie`, que se reemplazan por `[Redacted]`. Además, los parámetros `token`, `code` y `state` se ocultan en las URLs que se escriben en el log (`/verify-email?token=[Redacted]`). El log del correo lleva el tipo de correo y el id del usuario, nunca el enlace.
+Nunca se escriben contraseñas, tokens de sesión, tokens de verificación o de restablecimiento, el encabezado `Authorization` ni las cookies. No se confía en que nadie los imprima: el logger tiene configurada la **redacción** (`redact`) de `password`, `passwordHash`, `token`, `accessToken`, `authorization`, `cookie` y `set-cookie`, que se reemplazan por `[Redacted]`. Además, los parámetros `token`, `code`, `state` y la firma de las URLs firmadas (`signature`, `X-Amz-Signature`, `X-Amz-Credential`) se ocultan en las URLs que se escriben en el log (`/verify-email?token=[Redacted]`). El log del correo lleva el tipo de correo y el id del usuario, nunca el enlace.
 
 ## Documentación del API (Swagger)
 
 - `GET /docs` muestra la documentación interactiva (Swagger UI) y `GET /docs/openapi.json` la especificación OpenAPI 3. Ambas son públicas.
 - Cada endpoint se documenta con un comentario `@openapi` junto a su ruta, en el archivo de rutas de su módulo. La configuración general (`info`, `servers`, `tags`, `securitySchemes`) está en `src/docs/swagger.ts`, y los esquemas, parámetros y respuestas compartidos en `src/docs/schemas.ts`, reutilizados con `$ref`. Los esquemas de usuario no incluyen la contraseña.
-- Los endpoints de las entregas 1, 2 y 3 están documentados y agrupados por módulo, con sus parámetros, ejemplos y cada respuesta posible.
+- Los endpoints de las entregas 1 a 4 están documentados y agrupados por módulo, con sus parámetros, ejemplos y cada respuesta posible. Las subidas usan `multipart/form-data` con el campo `format: binary`, así que *Try it out* muestra el selector de archivo; los tipos y el máximo salen de la misma configuración que usa el API (`src/config/files.ts`). Las respuestas 502/503/504 del servicio de terceros, 413/422 de los archivos y 302 de las descargas están en `components` y se reutilizan con `$ref`.
 - La autenticación se declara como `bearerAuth` y se aplica solo a las rutas protegidas. Con **Authorize** se pega el `accessToken` de `POST /auth/login` y se pueden probar las rutas protegidas con *Try it out*.
 - La especificación se genera tanto con `npm run dev` (archivos `.ts`) como con `npm run build && npm start` (archivos `.js`), porque el `tsconfig.json` conserva los comentarios. En esta entrega se corrigió que en **Windows** `/docs` salía vacío: la ruta de búsqueda usaba `\` y la librería de *glob* solo entiende `/`.
+
+## Servicio de terceros: Amazon Transcribe y Claude en Bedrock
+
+| Endpoint | Servicio | Qué se envía | Qué regresa |
+| --- | --- | --- | --- |
+| `POST /recordings/:id/process` | Amazon Transcribe | La URI del audio en S3, el idioma y la identificación de hablantes. El audio no pasa por el API | 202 con la grabación en `PROCESSING`; el resultado llega en segundo plano |
+| `POST /recordings/:id/summarize` | Claude Haiku 4.5 en Amazon Bedrock | La transcripción con tiempos y hablantes, y las instrucciones de la plantilla. Nada del usuario (ni correo ni nombre) | 201 con el resumen guardado |
+
+- **Un solo módulo:** cada servicio tiene su cliente (`transcribe.client.ts` y `bedrock.client.ts`), creado una sola vez, y todas las llamadas pasan por `callExternal` (`src/services/external.ts`), que mide la duración y traduce los errores. Los controladores nunca llaman al SDK.
+- **Tiempo límite y reintentos:** `TRANSCRIBE_TIMEOUT_MS` y `S3_TIMEOUT_MS` (10 s) y `BEDROCK_TIMEOUT_MS` (60 s). Los errores temporales se reintentan con espera (`AWS_MAX_ATTEMPTS=2`, `BEDROCK_MAX_RETRIES=1`).
+- **Credenciales:** solo en el `.env` (o en `~/.aws/credentials`), de un usuario de IAM sin acceso a la consola y con la política mínima de `docs/aws/iam-policy.json`. Nunca las llaves de la cuenta principal.
+
+| Qué pasa | Status | `code` |
+| --- | --- | --- |
+| El servicio respondió con un error (llave inválida, sin permisos, respuesta inválida) | 502 | `EXTERNAL_SERVICE_ERROR` |
+| No está disponible (conexión rechazada, saturado, sin credenciales, AWS sin configurar) | 503 | `EXTERNAL_SERVICE_UNAVAILABLE` |
+| No respondió a tiempo | 504 | `EXTERNAL_SERVICE_TIMEOUT` |
+
+La respuesta nunca incluye el mensaje ni el *stack* del servicio. El log guarda una línea `error` con el servicio, la operación, la duración, el status y el nombre del error, con el mismo `requestId` de la petición. Para probar las fallas sin AWS basta cambiar una variable: llaves inválidas (502), `BEDROCK_BASE_URL=http://localhost:9` (503) o `BEDROCK_TIMEOUT_MS=1` (504).
+
+## Almacenamiento y archivos
+
+### Dónde se guardan
+
+Todo el acceso a archivos pasa por `src/services/storage.service.ts` (`save`, `getUrl`, `getStream`, `remove`, `exists`, `readText`, `list`), el único lugar que crea el cliente de S3. `STORAGE_DRIVER` elige el driver:
+
+| Driver | Para qué | URL para descargar |
+| --- | --- | --- |
+| `s3` | Con AWS: el audio debe estar en S3 para que Transcribe lo lea | URL firmada de S3 que vence en `FILE_URL_TTL` (5 min) |
+| `local` | Desarrollo sin AWS y CI (es el valor de `.env.example`) | `/storage/local/<llave>?expires=…&signature=…`, firmada con HMAC; vencida o alterada responde 403 |
+
+**Por qué S3:** el audio de una reunión pesa decenas de MB, no cabe en la base de datos ni en el disco de un contenedor que se reinicia; S3 cobra por uso, el bucket puede ser totalmente privado y entrega URLs firmadas que vencen. El bucket `recall-audio-dev` tiene Block Public Access, cifrado SSE-S3 y CORS solo para los orígenes del cliente. El README trae el paso a paso del bucket y del usuario de IAM.
+
+### Subida
+
+| Endpoint | Campo | Tipos | Máximo | Permiso |
+| --- | --- | --- | --- | --- |
+| `PUT /recordings/:id/audio` | `audio` | mp3, wav, m4a, ogg, webm, flac | 25 MB (`MAX_AUDIO_BYTES`) | Dueño o ADMIN, con correo verificado |
+| `PUT /users/:id/avatar` | `avatar` | png, jpeg, webp | 2 MB (`MAX_AVATAR_BYTES`) | El mismo usuario o ADMIN |
+
+- multer recibe el archivo **en memoria** (nunca en el disco del servidor) con el límite de tamaño, y `file-type` detecta el tipo real por los primeros bytes: un `.exe` renombrado a `.png` se rechaza. Tipos y máximos están en un solo lugar (`src/config/files.ts`).
+- El nombre lo genera el servidor (`<uuid>.<extensión detectada>`); el nombre original solo se guarda como dato.
+- Si ya había archivo, primero se guarda el nuevo y luego se borra el anterior. Al reemplazar el audio se borra la transcripción y la grabación vuelve a `UPLOADED`.
+
+| Caso | Status | `code` |
+| --- | --- | --- |
+| Excede el tamaño | 413 | `FILE_TOO_LARGE` |
+| Tipo no permitido o contenido que no coincide | 422 | `INVALID_FILE_TYPE` |
+| Falta el archivo o viene en otro campo | 400 | `FILE_REQUIRED` |
+
+### Consulta, descarga y eliminación
+
+| Archivo | Acceso | Ruta | Por qué |
+| --- | --- | --- | --- |
+| Foto de perfil | Pública, sin sesión | `GET /users/:id/avatar` → 302 a una URL firmada corta | Se muestra en cualquier `<img>` y no revela nada privado |
+| Audio | Privado: dueño o ADMIN (401, 403, 404) | `GET /recordings/:id/audio` → 302 a una URL firmada de 5 minutos, `inline` o `attachment` con `?download=true` | Es la voz de una reunión o clase: nunca hay una URL pública permanente |
+
+Lo público es la **ruta** del avatar, no el objeto: el bucket sigue privado y el objeto sin firma responde `AccessDenied`. `GET /recordings/:id` (y el listado) traen `audioFile`, y `GET /users/:id` y `GET /auth/me` traen `avatar`, sin la llave interna. `DELETE /recordings/:id/audio` y `DELETE /users/:id/avatar` borran el archivo y su `FileAsset`, con un log `info` por borrado; después el `GET` responde 404.
+
+## Tiempo real
+
+Socket.IO corre en el mismo puerto que el API: `src/index.ts` crea el servidor con `http.createServer(app)` y `src/realtime/io.ts` monta Socket.IO encima (es el único que crea el `Server`). El CORS es el mismo del API (`CORS_ORIGINS`).
+
+**Autenticación:** cada conexión pasa por `io.use`, que toma el token de `handshake.auth.token` o de la cookie `recall_session` de las vistas, y lo valida con la **misma función que `requireAuth`** (`userFromToken`). Sin token, con un token inválido o vencido, o con un usuario borrado, la conexión se rechaza con `connect_error` y `data: { code: "UNAUTHORIZED" }`. Si pasa, el socket entra a `user:<id>` y, si es ADMIN, a `role:admin`. Cada conexión y desconexión queda en el log con `userId` y `socketId`, nunca con el token.
+
+| Evento | Dirección | Quién lo recibe o lo envía | Qué lo dispara | Contenido |
+| --- | --- | --- | --- | --- |
+| `recording:status` | servidor → cliente | `user:<dueño>`, `recording:<id>` y `role:admin` | `process` (`PROCESSING`), el fin de Transcribe (`DONE` / `FAILED`) y subir audio nuevo (`UPLOADED`) | `{ recordingId, status, errorMessage? }` |
+| `summary:created` | servidor → cliente | igual | `summarize` y `POST /summaries` | `{ recordingId, summaryId, template }` |
+| `recording:file` | servidor → cliente | igual | subir, reemplazar o borrar el audio | `{ recordingId, action }` |
+| `recording:join` / `recording:leave` | cliente → servidor | el dueño o un ADMIN | — | `{ recordingId }` → ack `{ ok }` o `{ ok: false, code: INVALID_ID / NOT_FOUND / FORBIDDEN }` |
+
+- Los eventos se emiten desde los **servicios**, después de guardar en la BD, a las tres rooms en una sola llamada: un socket que está en varias recibe el evento una vez. Nunca se usa `io.emit` a todos.
+- Los payloads solo llevan ids, estado y plantilla: ni correos, ni tokens, ni llaves del almacenamiento. El estado completo sigue en REST (`GET /recordings/:id`).
+- La vista de detalle se conecta con la cookie, hace `recording:join` y, con cada evento, reemplaza solo las secciones que cambiaron, sin cortar el reproductor.
+- `npm run socket:demo` es un cliente de consola: inicia sesión con un usuario del seed, se une a una grabación y muestra los eventos; `--no-token` y `--bad-token` muestran el rechazo.
 
 ## Roles y permisos
 
@@ -437,6 +541,11 @@ El rol solo lo cambia un administrador con `PATCH /users/:id` y `{ "role": "ADMI
 | Listar grabaciones | No | Propias | Todas | Filtro en `getRecordings` |
 | Crear grabación | No | A su nombre | Para cualquier usuario | `assertCanAccess` |
 | Subir o procesar audio | No | Con el correo verificado | Con el correo verificado | `requireVerifiedEmail` (403 `EMAIL_NOT_VERIFIED`) |
+| Subir, descargar o borrar el audio | No | De sus grabaciones | Todos | `requireRecordingAccess` y `findRecordingOr404` |
+| Ver la foto de perfil | Sí (pública) | Sí | Sí | Ruta antes de `requireAuth` |
+| Subir o borrar la foto de perfil | No | La suya | Todas | `requireSelfOrAdmin` |
+| Conectarse por Socket.IO | No | Sí | Sí | `io.use` (`UNAUTHORIZED`) |
+| `recording:join` | No | Sus grabaciones | Todas | `assertCanAccess` (`FORBIDDEN`) |
 | Ver, editar, procesar o eliminar grabación | No | Propias | Todas | `findRecordingOr404` |
 | Transcripciones y resúmenes | No | De sus grabaciones | Todos | `assertCanAccess` |
 | Vistas web | No | Sus datos | Todos los datos | `viewAuth` y los mismos filtros |
@@ -467,7 +576,13 @@ Todas las rutas usan el prefijo `/api/v1` (excepto `/health` y las vistas). Las 
 | Recordings | `GET /recordings/:id/summaries` · `/transcription` | Propias o ADMIN | 200 (rutas anidadas); 401; 403; 404 |
 | Recordings | `POST /recordings` | Propias o ADMIN, con correo verificado | 201; 400; 401; 403 (incluye `EMAIL_NOT_VERIFIED`); 404 |
 | Recordings | `PATCH /:id` · `DELETE /:id` | Propias o ADMIN | 200 / 204; 400; 401; 403; 404 |
-| Recordings | `POST /recordings/:id/process` | Propias o ADMIN, con correo verificado | 202; 401; 403 (incluye `EMAIL_NOT_VERIFIED`); 404 |
+| Recordings | `POST /recordings/:id/process` | Propias o ADMIN, con correo verificado | 202; 401; 403 (incluye `EMAIL_NOT_VERIFIED`); 404; 409; 502/503/504 |
+| Recordings | `POST /recordings/:id/summarize` | Propias o ADMIN, con correo verificado | 201; 400; 401; 403; 404; 409 sin transcripción; 422; 502/503/504 |
+| Recordings | `POST /recordings/upload-url` | Correo verificado | 201 URL firmada para subir directo a S3; 503 con el driver local |
+| Archivos | `PUT /recordings/:id/audio` | Propias o ADMIN, con correo verificado | 201; 400 `FILE_REQUIRED`; 401; 403; 404; 409 en `PROCESSING`; 413 `FILE_TOO_LARGE`; 422 `INVALID_FILE_TYPE` |
+| Archivos | `GET /recordings/:id/audio` · `DELETE` | Propias o ADMIN | 302 a la URL firmada / 204; 401; 403; 404 |
+| Archivos | `PUT /users/:id/avatar` · `DELETE` | Propio o ADMIN | 201 / 204; 400; 401; 403; 404; 413; 422 |
+| Archivos | `GET /users/:id/avatar` | Público | 302 a la URL firmada; 404 |
 | Transcriptions | `GET` · `GET /:id` · `POST` · `PATCH /:id` · `DELETE /:id` | De sus grabaciones o ADMIN | 200 / 201 / 204; 400; 401; 403; 404; 409 si la grabación ya tiene transcripción |
 | Summaries | `GET` · `GET /:id` · `POST` · `PATCH /:id` · `DELETE /:id` | De sus grabaciones o ADMIN | 200 / 201 / 204; 400; 401; 403; 404 |
 
@@ -492,20 +607,23 @@ Los listados aceptan filtros validados: `?status=&userId=` en recordings, `?reco
 | `GET /reset-password?token=…` · `POST /reset-password` | Formulario para escribir la contraseña nueva | Público |
 | `POST /resend-verification` | Botón «Reenviar enlace» del aviso de correo sin verificar | Sesión |
 | `GET /` | Inicio: conteos y últimas grabaciones | Sesión (sus datos) |
-| `GET /recordings` · `GET /recordings/:id` | Listado con filtro por estado y detalle con transcripción y resúmenes | Sesión (propias, o todas si es ADMIN) |
+| `GET /recordings` · `GET /recordings/:id` | Listado con filtro por estado y detalle con reproductor de audio, transcripción y resúmenes. El detalle se actualiza en vivo con Socket.IO | Sesión (propias, o todas si es ADMIN) |
+| `GET /recordings/:id/audio` | Audio de la grabación para el reproductor (302 a la URL firmada) | Sesión (propias, o todas si es ADMIN) |
 | `GET /users` | Usuarios con su rol y su número de grabaciones | ADMIN |
 
-Sin sesión, las vistas protegidas redirigen a `/login`. La barra muestra el nombre y el rol, y oculta «Usuarios» a quien no es administrador.
+Sin sesión, las vistas protegidas redirigen a `/login`. La barra muestra la foto de perfil, el nombre y el rol, y oculta «Usuarios» a quien no es administrador.
 
 ## Datos de prueba y colección
 
 ### Seed
 
-`npm run seed` (`prisma/seed.ts`) limpia las 5 tablas y vuelve a cargar los mismos registros en una transacción, por lo que se puede correr varias veces sin errores ni duplicados: 7 usuarios, 8 grabaciones (con los 4 estados), 5 transcripciones y 6 resúmenes de las 3 plantillas. Todos los usuarios usan la contraseña `Recall2026!`, guardada con bcrypt, y tienen el correo verificado para que las pruebas no se bloqueen, excepto Laura Sánchez (`laura.sanchez@recall.app`), que queda con el correo **sin verificar** para probar el 403 `EMAIL_NOT_VERIFIED`. Sebastián Macías es `ADMIN`; los demás, `USER`.
+`npm run seed` (`prisma/seed.ts`) limpia las tablas y vuelve a cargar los mismos registros en una transacción, por lo que se puede correr varias veces sin errores ni duplicados: 7 usuarios, 8 grabaciones (con los 4 estados), 5 transcripciones, 6 resúmenes de las 3 plantillas y 4 archivos. Los archivos de `seed/assets/` (dos avatares PNG y un audio WAV de 14 segundos con voz en español) se suben con `storage.service`, así que funcionan con el driver local y con S3: avatares de Sebastián y de Emilio, y audio en «Clase de Cálculo» (lista para procesar) y en «Clase de Bases de Datos». Todos los usuarios usan la contraseña `Recall2026!`, guardada con bcrypt, y tienen el correo verificado para que las pruebas no se bloqueen, excepto Laura Sánchez (`laura.sanchez@recall.app`), que queda con el correo **sin verificar** para probar el 403 `EMAIL_NOT_VERIFIED`. Sebastián Macías es `ADMIN`; los demás, `USER`.
 
 ### Colección de Postman
 
-`docs/api.postman_collection.json` tiene **129 peticiones** en 11 carpetas: Health, Auth, Verificación de correo, Recuperar contraseña, Users, Recordings, Transcriptions, Summaries, Correo del proyecto (resumen listo), Permisos y Errores generales. La URL base está en la variable `{{baseUrl}}`, y los tokens de admin y de usuario se guardan solos al correr la carpeta Auth.
+`docs/api.postman_collection.json` tiene **173 peticiones** en 13 carpetas: Health, Auth, Verificación de correo, Recuperar contraseña, Users, Recordings, Servicio de terceros, Transcriptions, Summaries, Correo del proyecto (resumen listo), Permisos, Archivos y Errores generales. La URL base está en la variable `{{baseUrl}}`, y los tokens de admin y de usuario se guardan solos al correr la carpeta Auth.
+
+La carpeta **Archivos** (32 peticiones) sube, reemplaza, consulta, descarga y borra el audio y el avatar, y prueba 413, 422 (tipo no permitido y `.exe` renombrado), 400, 401 y 403; sus archivos de prueba están en `docs/postman-files/` y newman corre con `--working-dir docs/postman-files`. La carpeta **Servicio de terceros** prueba `process`, `summarize` y la subida directa a S3; sin AWS (como en el CI) acepta 503 `EXTERNAL_SERVICE_UNAVAILABLE`.
 
 Las tres carpetas de correo (34 peticiones) **necesitan Mailpit** (`docker compose up -d`): el token solo viaja en el correo, así que la colección lo lee de la API de Mailpit (variable `{{mailpitUrl}}`). Registran un usuario nuevo, leen su correo, usan el enlace y comprueban los casos de error: token inexistente, token ya usado, enlace anterior invalidado por un reenvío, `forgot-password` con un correo inexistente (el mismo 200 genérico), contraseña débil, la contraseña anterior que deja de servir y la acción sin verificar (403 `EMAIL_NOT_VERIFIED`, con la usuaria del seed). El usuario que crean se borra al final. El token expirado no se automatiza: se prueba a mano con `VERIFY_TOKEN_TTL=5s`.
 
@@ -640,30 +758,64 @@ Además, se buscaron en las líneas del log de todas las pruebas las contraseña
 
 <p class="caption">Evidencia 17 · <code>/docs</code> con la sesión autorizada (<code>bearerAuth</code>) y los endpoints agrupados por módulo</p>
 
+### Entrega 4: servicio de terceros, archivos y tiempo real
+
+Las evidencias 18 a 22 se corrieron el 29 de noviembre de 2026 con `npm run build && npm start`, una base PostgreSQL 17 desechable con las 7 migraciones y el seed. Las de archivos y la colección usan `STORAGE_DRIVER=local`, como el CI. La de tiempo real usa el driver de S3 contra un servidor local que simula S3 y Transcribe (`AWS_ENDPOINT_URL_S3` y `AWS_ENDPOINT_URL_TRANSCRIBE`), para ver el cambio `PROCESSING → DONE` sin gastar en AWS; con las llaves reales el flujo es el mismo. Las imágenes de terminal son la salida real de los comandos y las de las vistas son capturas del navegador.
+
+#### Archivos: subida, descarga y errores
+
+![Pruebas de archivos](img/evidencias-e4/prueba-archivos.png)
+
+<p class="caption">Evidencia 18 · Subida y reemplazo, el archivo dentro de la grabación, descarga privada (302 a la URL firmada, <code>inline</code> o <code>attachment</code>), avatar público, errores 413, 422 (texto, <code>.exe</code> renombrado e imagen como audio), 400, 401 y 403, y 404 después de borrar</p>
+
+#### Tiempo real con npm run socket:demo
+
+![Eventos en tiempo real](img/evidencias-e4/prueba-tiempo-real.png)
+
+<p class="caption">Evidencia 19 · La dueña y el administrador reciben <code>PROCESSING</code>, <code>DONE</code> (15 s después, del sondeo en segundo plano), el resumen nuevo y el cambio de audio, una vez cada uno. Ana López recibe <code>FORBIDDEN</code> al unirse y ningún evento; sin token o con un token inválido, <code>UNAUTHORIZED</code></p>
+
+#### Vista de detalle y Swagger
+
+![Detalle con reproductor](img/evidencias-e4/vista-detalle-audio.jpg)
+
+<p class="caption">Evidencia 20 · Detalle de una grabación con el avatar en el encabezado, el indicador «en vivo», el reproductor de audio (14 s, del seed) y la transcripción por hablante</p>
+
+![Subida multipart en Swagger](img/evidencias-e4/swagger-subida-audio.jpg)
+
+<p class="caption">Evidencia 21 · <code>PUT /recordings/{id}/audio</code> en Swagger con <i>Try it out</i>: cuerpo <code>multipart/form-data</code> con selector de archivo, tipos y máximo</p>
+
+#### Colección de Postman
+
+![Colección de Postman](img/evidencias-e4/prueba-newman.png)
+
+<p class="caption">Evidencia 22 · Carpeta Servicio de terceros sin AWS (503 <code>EXTERNAL_SERVICE_UNAVAILABLE</code>), carpeta Archivos y resumen: 173 peticiones y 318 aserciones, sin fallas</p>
+
+Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni token de un solo uso (la misma revisión que hace el CI), y las firmas de las URLs firmadas salen como `[Redacted]`.
+
 ## Requisitos del curso
 
 | Requisito | Cómo lo cubre Recall | Estado |
 | --- | --- | --- |
-| Base de datos | PostgreSQL 17 con Prisma: 4 tablas relacionadas, índices únicos y migraciones versionadas. | Hecho |
+| Base de datos | PostgreSQL 17 con Prisma: 6 tablas relacionadas, índices únicos y 7 migraciones versionadas. | Hecho |
 | Validaciones | Middleware `validate` con zod para body, params y query; errores por campo con status 400. | Hecho |
 | MVC | Modelos (Prisma + tipos), vistas (Handlebars) y controladores, conectados por rutas por módulo. | Hecho |
 | Vistas | Handlebars: registro, login, inicio, listado y detalle de grabaciones, y usuarios, con datos reales y permisos. | Hecho |
 | Autenticación y permisos | Registro y login propios con bcrypt y JWT; roles `USER` y `ADMIN` con matriz de permisos en el API y las vistas; correo verificado para subir audio. | Hecho |
 | Login con proveedor | Google con OAuth 2.0 / OpenID Connect: vincula por correo verificado o crea un `USER`. | Hecho |
-| Correos | nodemailer con Mailpit en desarrollo: verificación de correo, recuperación de contraseña y «Tu resumen está listo». | Hecho (esta entrega) |
-| Archivos | Subida del audio con multer a un bucket privado de S3; la BD guarda solo `s3Key`. | Siguiente entrega |
-| Servicio de terceros | Amazon Transcribe (transcripción) y Amazon Bedrock (resúmenes), además de Google y S3. | Google hecho; Transcribe y Bedrock pendientes |
-| Tiempo real (websockets) | Socket.IO: el API emite el cambio de estado de una grabación (PROCESSING → DONE o FAILED) a la sala del usuario, para que la vista se actualice sin recargar. | Entrega posterior |
+| Correos | nodemailer con Mailpit en desarrollo: verificación de correo, recuperación de contraseña y «Tu resumen está listo». | Hecho |
+| Archivos | Audio (privado) y foto de perfil (pública) con multer y validación por contenido, en S3 o en disco local; metadatos en `FileAsset`; descarga con URLs firmadas y borrado. | Hecho (esta entrega) |
+| Servicio de terceros | Amazon Transcribe (transcripción) y Claude Haiku 4.5 en Amazon Bedrock (resúmenes), en un solo módulo con tiempo límite y errores 502/503/504; además Google y S3. | Hecho (esta entrega) |
+| Tiempo real (websockets) | Socket.IO autenticado en el mismo puerto: estado de la grabación, resúmenes nuevos y cambios de audio a las rooms del dueño, de la grabación y de los administradores; la vista se actualiza sin recargar. | Hecho (esta entrega) |
 
 ## Flujo de trabajo y CI/CD
 
 - Ramas por funcionalidad (por ejemplo `auth_jwt`, `dev_emi_three`) que llegan a `main` por Pull Request revisado por el otro integrante. Nadie trabaja directo en `main`.
-- El commit que se evalúa en cada entrega se etiqueta en `main`: `entrega-1`, `entrega-2` y `entrega-3`.
-- En la entrega 3, cada requisito tuvo su issue (#9 a #18) y su rama, integrada por PR a `main` con `Closes #n`.
+- El commit que se evalúa en cada entrega se etiqueta en `main`: `entrega-1`, `entrega-2`, `entrega-3` y `entrega-4`.
+- En la entrega 3, cada requisito tuvo su issue (#9 a #18) y su rama, integrada por PR a `main` con `Closes #n`. En la entrega 4, los issues #31 a #39 siguieron el mismo flujo, sobre la integración inicial de AWS (`feature/aws-s3-transcribe-bedrock`).
 
 | Workflow | Qué revisa |
 | --- | --- |
-| `ci.yml` | ESLint; `prisma validate`, typecheck y build; con un PostgreSQL y un Mailpit de servicio aplica las migraciones, corre el seed dos veces, arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos con una sesión real. |
+| `ci.yml` | ESLint; `prisma validate`, typecheck y build; con un PostgreSQL y un Mailpit de servicio y `STORAGE_DRIVER=local` aplica las migraciones, corre el seed dos veces (con sus archivos), arranca el API, corre la colección de Postman con newman (`--working-dir docs/postman-files`), revisa que las vistas muestren datos con una sesión real, valida la especificación OpenAPI con redocly y revisa que el log no tenga contraseñas ni tokens. |
 | `sonarqube.yml` | Análisis de SonarQube Cloud (bugs, code smells, duplicación y vulnerabilidades) con quality gate: si no pasa, el workflow falla. |
 | `docker.yml` | Construye la imagen del API; en push a `develop` o `main` la publica en GitHub Container Registry. |
 
@@ -675,17 +827,20 @@ Además, se buscaron en las líneas del log de todas las pruebas las contraseña
 - El usuario debe contar con el consentimiento de las personas grabadas.
 - Las contraseñas se guardan con bcrypt y `passwordHash` nunca sale en una respuesta. El login no revela qué correos existen.
 - `JWT_SECRET`, la contraseña del SMTP, las credenciales de Google y las de AWS solo viven en el `.env`, que está en `.gitignore`. El `.env.example` trae un `JWT_SECRET` de desarrollo que se rechaza en producción.
+- AWS: usuario de IAM propio del API con la política mínima (`docs/aws/iam-policy.json`), nunca las llaves de la cuenta principal; bucket privado con Block Public Access y cifrado; el audio solo se entrega con URLs firmadas de minutos.
+- Archivos: el nombre lo genera el servidor, el tipo se revisa por el contenido y el tamaño tiene un máximo. Los eventos en tiempo real solo llevan ids y van a las rooms del dueño, nunca a todos.
 - `npm run seed` vacía las tablas: se usa solo en desarrollo.
 - Los enlaces de los correos son de un solo uso, vencen y en la BD solo se guarda su sha256. Ni los tokens ni las contraseñas se escriben en el log.
 
 ### Costos
 
-- Google OAuth y Mailpit no tienen costo; para producción bastaría el plan gratuito de un servicio SMTP. S3, Transcribe y Bedrock cobran por uso: se configurará una alerta de AWS Budgets y una duración máxima de audio.
+- Google OAuth y Mailpit no tienen costo; para producción bastaría el plan gratuito de un servicio SMTP.
+- S3, Transcribe y Bedrock cobran por uso. La capa gratuita de AWS cubre las pruebas del proyecto (Transcribe incluye 60 minutos al mes el primer año) y un resumen con Claude Haiku 4.5 cuesta fracciones de centavo. El máximo de 25 MB por audio acota el gasto por archivo, y el CI y el desarrollo usan el driver local para no gastar.
 - GitHub Actions y SonarQube Cloud son gratuitos para este uso.
 
 ### Próximos pasos
 
 | Entrega | Pendientes |
 | --- | --- |
-| Entrega 4: archivos | Subida de audios con multer a S3. |
-| Entregas siguientes | Transcripción con Amazon Transcribe, resúmenes con Amazon Bedrock, websockets con Socket.IO, paginación y filtros. Como extras: límite de solicitudes en `forgot-password` y `resend-verification`, y un correo que avise que la contraseña cambió. |
+| Entrega 4 | Hecha en esta versión: servicio de terceros, archivos y tiempo real. |
+| Entregas siguientes | Despliegue en la nube, paginación, límite de solicitudes en las subidas y en `forgot-password`, evento de presencia en tiempo real, borrar el JSON de Transcribe con una regla de ciclo de vida del bucket y un correo que avise que la contraseña cambió. |

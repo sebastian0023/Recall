@@ -146,7 +146,12 @@ async function seedStoredFiles(): Promise<number> {
     for (const file of seedFiles) {
         const body = await readFile(path.join(ASSETS_DIR, file.asset));
         const key = seedFileKey(file);
-        await save({ key, body, contentType: file.mimeType });
+        try {
+            await save({ key, body, contentType: file.mimeType });
+        } catch (err) {
+            console.log(`Archivos de ejemplo omitidos: no se pudo subir ${file.asset} (${err instanceof Error ? err.message : err}). Revisa las credenciales o usa STORAGE_DRIVER=local`);
+            return seedFiles.indexOf(file);
+        }
         await prisma.$transaction(async (tx) => {
             await tx.fileAsset.create({
                 data: { id: file.id, key, kind: file.kind, originalName: file.originalName, mimeType: file.mimeType, sizeBytes: body.length, ownerId: file.ownerId },
