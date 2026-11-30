@@ -18,7 +18,7 @@ export function setSessionCookie(res: Response, token: string, expiresInSeconds:
 }
 
 // Verifica el JWT y carga al usuario desde la BD (el rol se lee en cada petición)
-async function userFromToken(token: string): Promise<AuthUser> {
+export async function userFromToken(token: string): Promise<AuthUser> {
     const userId = verifyToken(token);
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new ApiError(401, "User not registered");

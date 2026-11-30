@@ -316,6 +316,29 @@ En el sondeo en segundo plano no hay petición: la línea lleva el `recordingId`
 
 **Infraestructura.** El bucket (`recall-audio-dev`, `us-east-1`) es privado (Block Public Access), cifrado con SSE-S3 y tiene CORS que permite `PUT` desde `http://localhost:3000`; para otro dominio hay que agregarlo al CORS del bucket. El usuario de AWS necesita `s3:PutObject`, `s3:GetObject` y `s3:DeleteObject` sobre el bucket, `transcribe:StartTranscriptionJob` y `transcribe:GetTranscriptionJob`, y `bedrock:InvokeModel` sobre el perfil de inferencia **y** sobre el modelo base (`arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`): con solo el perfil, Bedrock responde acceso denegado. Es la política de `recall-api-dev`, en [docs/aws/iam-policy.json](docs/aws/iam-policy.json). Claude Haiku 5.5 no está disponible en la cuenta todavía; cuando lo esté basta con cambiar `BEDROCK_MODEL_ID`.
 
+## Tiempo real (Socket.IO)
+
+Socket.IO corre en el **mismo puerto** que el API: [src/index.ts](src/index.ts) crea el servidor HTTP con `http.createServer(app)` y [src/realtime/io.ts](src/realtime/io.ts) monta Socket.IO encima con `initRealtime(httpServer)`. Ese módulo es el único que crea el `Server`; el resto del código lo pide con `getIo()`. El CORS es el mismo del API (`CORS_ORIGINS`, con credenciales).
+
+**Autenticación.** Cada conexión pasa por un middleware (`io.use`) que toma el token de `socket.handshake.auth.token` (con o sin `Bearer `) o, si no viene, de la cookie `recall_session` de las vistas. Lo valida con **la misma función que `requireAuth`** (`userFromToken` en [src/middlewares/auth.ts](src/middlewares/auth.ts)): firma HS256, vencimiento y que el usuario siga existiendo en la BD.
+
+| Caso | Resultado |
+| --- | --- |
+| Sin token, token inválido o alterado, token expirado o usuario borrado | `connect_error` con `message: "No autorizado"` y `data: { code: "UNAUTHORIZED" }` |
+| Token válido | Conecta; el socket entra a la room `user:<id>` y, si es `ADMIN`, también a `role:admin` |
+
+```js
+import { io } from "socket.io-client";
+
+const socket = io("http://localhost:3000", { auth: { token: accessToken } });
+socket.on("connect", () => console.log("conectado", socket.id));
+socket.on("connect_error", (err) => console.log(err.message, err.data?.code));
+```
+
+Desde las vistas no hace falta mandar el token: el navegador ya manda la cookie `recall_session`.
+
+**Logs.** Cada conexión y desconexión queda en `info` con `userId` y `socketId` ("Socket connected" / "Socket disconnected"); un rechazo queda en `warn` con el motivo ("Missing token", "Invalid token", "Token expired", "User not registered"). El token nunca se escribe en el log.
+
 ## Correo
 
 El API manda correos con [nodemailer](https://nodemailer.com). En desarrollo se usa **Mailpit**, un servidor SMTP de pruebas que no necesita cuenta y guarda los correos para verlos en el navegador.
@@ -511,7 +534,7 @@ recall-api/
 ├── public/                   # CSS de las vistas
 ├── views/                    # plantillas Handlebars (layouts/, recordings/, users/, login, register)
 ├── src/
-│   ├── index.ts              # conecta a la BD y arranca el servidor
+│   ├── index.ts              # conecta a la BD y arranca el servidor HTTP con Socket.IO en el mismo puerto
 │   ├── app.ts                # Express, cors, json, rutas, notFound, errorHandler
 │   ├── config/               # env.ts (variables de entorno) y files.ts (tipos y máximos de los archivos)
 │   ├── docs/                 # swagger.ts (configuración OpenAPI y /docs) y schemas.ts (esquemas, parámetros y respuestas compartidos)
@@ -521,6 +544,7 @@ recall-api/
 │   ├── models/               # tipos TypeScript por entidad
 │   ├── controllers/          # lógica de cada endpoint (consultas con Prisma) + vistas
 │   ├── services/             # mail, storage (S3 o disco local), clientes de Transcribe y Bedrock
+│   ├── realtime/             # io.ts: Socket.IO (initRealtime, getIo) con autenticación por token o cookie
 │   └── routes/               # un Router por módulo + index.ts + view.routes.ts
 ├── docker-compose.yml
 ├── Dockerfile
