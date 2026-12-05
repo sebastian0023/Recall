@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Recall API",
-    "description": "Colección del API de Recall. Antes de correrla: `docker compose up -d` (PostgreSQL y Mailpit) y `npm run seed`. Las variables `userId`, `recordingId`, etc. apuntan a los registros del seed; las `new*` y `flow*` se llenan solas al crear recursos. Cambia `baseUrl` si el API corre en otro puerto y `mailpitUrl` si Mailpit no está en http://localhost:8025. Las peticiones usan {{adminToken}}; la carpeta Permisos usa {{userToken}}. Las carpetas Verificación de correo, Recuperar contraseña y Correo del proyecto leen los correos del API desde Mailpit. La carpeta Archivos sube los archivos de docs/postman-files: en Postman elige esa carpeta como working directory, y con newman usa --working-dir docs/postman-files. La carpeta Servicio de terceros acepta 503 cuando no hay AWS (como en el CI).",
+    "description": "Colección del API de Recall. Antes de correrla: `docker compose up -d` (PostgreSQL y Mailpit) y `npm run seed`. Las variables `userId`, `recordingId`, etc. apuntan a los registros del seed; las `new*` y `flow*` se llenan solas al crear recursos. Cambia `baseUrl` si el API corre en otro puerto y `mailpitUrl` si Mailpit no está en http://localhost:8025. Las peticiones usan {{adminToken}}; la carpeta Permisos usa {{userToken}}. Las carpetas Verificación de correo, Recuperar contraseña y Correo del proyecto leen los correos del API desde Mailpit. La carpeta Archivos sube los archivos de docs/postman-files: en Postman elige esa carpeta como working directory, y con newman usa --working-dir docs/postman-files. La carpeta Servicio de terceros acepta 503 cuando no hay AWS (como en el CI). Entornos en docs/postman/: local.postman_environment.json y production.postman_environment.json (variables baseUrl, env y seedPassword; sin tokens guardados). Con env=production se saltan las peticiones que necesitan Mailpit.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -279,7 +279,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"sebastian@recall.app\",\n  \"password\": \"Recall2026!\"\n}",
+              "raw": "{\n  \"email\": \"sebastian@recall.app\",\n  \"password\": \"{{seedPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -329,7 +329,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"ana.lopez@recall.app\",\n  \"password\": \"Recall2026!\"\n}",
+              "raw": "{\n  \"email\": \"ana.lopez@recall.app\",\n  \"password\": \"{{seedPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1281,7 +1281,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"laura.sanchez@recall.app\",\n  \"password\": \"Recall2026!\"\n}",
+              "raw": "{\n  \"email\": \"laura.sanchez@recall.app\",\n  \"password\": \"{{seedPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1430,6 +1430,18 @@
                 }
               ]
             }
+          }
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const sinCorreo = pm.info.requestName.startsWith(\"Login usuaria sin verificar del seed\") || pm.info.requestName.startsWith(\"Sin verificar - \");",
+              "if (pm.variables.get(\"env\") === \"production\" && !sinCorreo) pm.execution.skipRequest();"
+            ]
           }
         }
       ]
@@ -2007,6 +2019,17 @@
                 "{{flowUserId}}"
               ]
             }
+          }
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.variables.get(\"env\") === \"production\") pm.execution.skipRequest();"
+            ]
           }
         }
       ]
@@ -4561,6 +4584,17 @@
                 "{{mailSummaryId}}"
               ]
             }
+          }
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.variables.get(\"env\") === \"production\") pm.execution.skipRequest();"
+            ]
           }
         }
       ]
@@ -7321,6 +7355,14 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:3000"
+    },
+    {
+      "key": "seedPassword",
+      "value": "Recall2026!"
+    },
+    {
+      "key": "env",
+      "value": "local"
     },
     {
       "key": "adminToken",

@@ -146,6 +146,29 @@ npm run test:coverage
 - **Una suite a la vez:** los archivos de prueba corren uno tras otro (`fileParallelism: false`) porque comparten la base de datos. [tests/helpers/db.ts](tests/helpers/db.ts) trae `resetDatabase()` para vaciar las tablas y `createUser()` para crear un usuario con su token.
 - **Cobertura:** `npm run test:coverage` mide `src/` (sin el cliente generado de Prisma ni `src/index.ts`) y deja el reporte HTML en `coverage/index.html`.
 
+**Qué cubren** (136 pruebas en 16 archivos: 133 en verde y 3 de `/health/live` y `/health/ready` que se omiten solas mientras esas rutas no existan; 63.9 % de líneas, 61.5 % de sentencias, 58.1 % de funciones y 45.6 % de ramas):
+
+| Archivo | Tipo | Qué prueba |
+| --- | --- | --- |
+| `unit/token.test.ts` | Unitaria | JWT HS256 con solo `sub`, `iat` y `exp`; rechaza firma alterada, `sub` cambiado, otra clave, `alg: none` y token expirado |
+| `unit/password.test.ts` | Unitaria | bcrypt de 10 rondas con sal aleatoria; compara bien y mal |
+| `unit/one-time-token.test.ts` | Unitaria (con BD) | Solo se guarda el sha256; un solo uso, también con dos usos a la vez; vence; uno nuevo invalida el anterior |
+| `unit/permissions.test.ts` | Unitaria | Cada rol contra cada regla: `assertCanAccess`, `requireRole`, `requireSelfOrAdmin` y `requireVerifiedEmail` |
+| `unit/schemas.test.ts` | Unitaria | Esquemas zod: correo, contraseña, campos de más, UUID, enums y segmentos |
+| `unit/upload-validation.test.ts` | Unitaria | Validación de archivos por contenido: mp3 real pasa; `.txt` y `.exe` renombrados dan 422; 413 y 400 |
+| `unit/error-handler.test.ts` | Unitaria | Prisma (P2002 → 409, P2025 → 404…), multer (413, 400) y 500 sin *stack* en la respuesta |
+| `unit/external.test.ts` | Unitaria | Servicio de terceros: timeout → 504, error del proveedor → 502, sin configurar → 503 |
+| `unit/openapi-version.test.ts` | Unitaria | `info.version` de OpenAPI igual a la de `package.json` y todas las rutas documentadas |
+| `integration/auth.test.ts` | Integración | Registro, 409, login con el mismo 401, token expirado, verificación de correo y recuperación de contraseña |
+| `integration/recordings.test.ts` | Integración | 403 por rol y por dueño, CRUD completo, 400 con `details`, 404, borrado en cascada y 503 sin AWS |
+| `integration/transcriptions-summaries.test.ts` | Integración | CRUD de transcripciones y resúmenes, 409 por duplicada y correo «Tu resumen está listo» |
+| `integration/files.test.ts` | Integración | Avatar y audio con el driver local: público, privado, URL firmada, firma alterada, 413, 422 y 409 |
+| `integration/health-cors.test.ts` | Integración | `/health`, `/health/live` y `/health/ready` (200 y 503), CORS permitido y no permitido, 404 en JSON |
+| `integration/realtime.test.ts` | Integración | Socket.IO en un puerto aleatorio: `UNAUTHORIZED`, `recording:join` con sus códigos y eventos que llegan al dueño y al admin, y no a otro usuario |
+| `smoke.test.ts` | Humo | La base de pruebas: `/health`, base `_test`, registro sin correo real y login |
+
+En el CI corren en el job **Pruebas y cobertura** (ver [CI/CD](#cicd-github-actions)), que deja la tabla de cobertura en el resumen del workflow y sube el reporte como artifact.
+
 ## Datos de prueba (seed)
 
 `npm run seed` ([prisma/seed.ts](prisma/seed.ts)) borra el contenido de las tablas y vuelve a cargar los mismos registros dentro de una transacción. Se puede correr las veces que sea sin errores ni duplicados.
@@ -180,6 +203,12 @@ Cada usuario tiene un `role` (enum `USER` | `ADMIN`, por defecto `USER`). El mid
 | Ver, editar o eliminar grabación | No | Propias | Todas |
 | Reenviar el correo de verificación | No | Sí | Sí |
 | Listar, ver, crear, editar o eliminar transcripciones y resúmenes | No | De sus grabaciones | Todos |
+| Generar un resumen con IA (`summarize`) | No | De sus grabaciones, **con el correo verificado** | Todos (con el correo verificado) |
+| Subir, reemplazar, descargar o borrar el audio de una grabación | No | Propias (subir: **con el correo verificado**) | Todas |
+| Ver la foto de perfil de un usuario | **Sí (pública)** | Sí | Sí |
+| Subir o borrar la foto de perfil | No | La suya | Todas |
+| Conectarse por Socket.IO | No (`UNAUTHORIZED`) | Sí | Sí |
+| Recibir eventos de una grabación (`recording:join`) | No | Propias (otra: `FORBIDDEN`) | Todas (además recibe todo en `role:admin`) |
 | Vistas web | No | Sus datos | Todos los datos |
 
 En `POST /recordings`, `userId` es opcional: si no se envía, la grabación queda a nombre de quien la crea. Un usuario que envía el `userId` de otro recibe 403.
@@ -558,7 +587,7 @@ El nivel se cambia con `LOG_LEVEL` en el `.env` (por defecto `info`); por ejempl
 - **Archivos:** sube, reemplaza, consulta (el archivo dentro de la grabación, del usuario y de `/auth/me`), descarga (302 a la URL firmada y el archivo con su `Content-Type` y `Content-Disposition`), elimina y comprueba el 404 después, para el audio y para el avatar. Errores: muy grande (413), tipo no permitido (422), `.exe` renombrado a `.png` (422), sin archivo o en otro campo (400), sin sesión (401) y archivo ajeno (403). Los archivos de prueba están en [docs/postman-files/](docs/postman-files): en Postman elige esa carpeta como *working directory* (Settings → General) y con newman usa `--working-dir`. Necesita `STORAGE_DRIVER=local` o S3 configurado.
 - **Servicio de terceros:** `process`, `summarize` y la subida directa a S3 con sus errores. Sin AWS (como en el CI) aceptan 503 `EXTERNAL_SERVICE_UNAVAILABLE`; con AWS, el 201/202 o el error del servicio.
 - **Verificación de correo, Recuperar contraseña y Correo del proyecto (resumen listo):** el token solo viaja en el correo, así que estas carpetas **necesitan Mailpit** (`docker compose up -d`) y lo leen por su API (variable `{{mailpitUrl}}`, por defecto `http://localhost:8025`). Registran un usuario nuevo, leen su correo, usan el enlace y comprueban los casos de error: token inexistente, token ya usado, enlace anterior invalidado por un reenvío, `forgot-password` con correo inexistente (mismo 200 genérico), contraseña débil, la contraseña anterior que deja de servir, y la acción sin verificar (403 `EMAIL_NOT_VERIFIED`, con Laura del seed). El usuario que crean se borra al final de la carpeta Recuperar contraseña. El token expirado no se puede probar en la colección: pon `VERIFY_TOKEN_TTL=5s`, pide un enlace, espera y ábrelo (responde 400 `Token expired`).
-- Las peticiones usan el token de `{{adminToken}}`; la carpeta Permisos prueba 401 y 403 con `{{userToken}}`. Las dos variables se llenan solas: las peticiones de login de la carpeta Auth guardan el `accessToken` del admin (`adminToken`) y de Ana López (`userToken`), así que hay que correr la carpeta Auth antes que las demás (Run collection ya lo hace en orden).
+- Las contraseñas de los usuarios del seed salen de la variable `{{seedPassword}}` del entorno. Las peticiones usan el token de `{{adminToken}}`; la carpeta Permisos prueba 401 y 403 con `{{userToken}}`. Las dos variables se llenan solas: las peticiones de login de la carpeta Auth guardan el `accessToken` del admin (`adminToken`) y de Ana López (`userToken`), así que hay que correr la carpeta Auth antes que las demás (Run collection ya lo hace en orden).
 - Al menos una petición por endpoint, más los casos de error: cuerpo inválido, id inexistente, id mal formado, duplicado (409), JSON mal formado y ruta inexistente.
 - Casos de seguridad: registro con `role: "ADMIN"` (400), login sin contraseña (400), la misma respuesta para contraseña incorrecta y correo inexistente, la contraseña nunca aparece en las respuestas, sin token (401) y tokens alterados (401): `sub` cambiado, firma modificada, `alg: none` y firmado con otra clave. Los tokens alterados se generan en el *pre-request* a partir de un token real.
 - **Token expirado:** no se puede automatizar en la colección. Para probarlo, pon `JWT_EXPIRES_IN=5s` en el `.env`, reinicia el API, inicia sesión, espera 5 segundos y repite la petición: responde 401 `Token expired`.
@@ -567,7 +596,20 @@ El nivel se cambia con `LOG_LEVEL` en el `.env` (por defecto `info`); por ejempl
 - Cada petición trae pruebas del status esperado. Para correr toda la colección en orden: **Run collection** en Postman, o desde la terminal:
 
 ```bash
-npx newman run docs/api.postman_collection.json --working-dir docs/postman-files
+npx newman run docs/api.postman_collection.json -e docs/postman/local.postman_environment.json --working-dir docs/postman-files
+```
+
+**Entornos.** [docs/postman/](docs/postman) trae dos entornos, sin tokens guardados (los tokens los llena la carpeta Auth al correr):
+
+| Entorno | `baseUrl` | `env` | `seedPassword` | Mailpit |
+| --- | --- | --- | --- | --- |
+| `local.postman_environment.json` | `http://localhost:3000` | `local` | `Recall2026!` (la del seed) | `mailpitUrl=http://localhost:8025` |
+| `production.postman_environment.json` | La URL pública de CloudFront | `production` | La contraseña de los usuarios de prueba de producción (ver la sección de producción) | No existe |
+
+Con `env=production`, las carpetas **Verificación de correo**, **Recuperar contraseña** y **Correo del proyecto** se saltan (`pm.execution.skipRequest()` en el *pre-request* de cada carpeta), porque leen los tokens de los correos desde Mailpit, que en producción no existe. Solo corren las de Laura (usuaria sin verificar del seed), que no necesitan correo. Todo lo demás corre igual que en local, con las mismas respuestas de error (400, 401, 403, 404, 409, 413 y 422), y la colección borra lo que crea: después de correrla, la base de datos y el almacenamiento quedan con las mismas filas y archivos que antes.
+
+```bash
+npx newman run docs/api.postman_collection.json -e docs/postman/production.postman_environment.json --working-dir docs/postman-files
 ```
 
 El CI corre la colección con `STORAGE_DRIVER=local`, así la carpeta Archivos pasa sin credenciales de AWS.
@@ -776,6 +818,19 @@ Formato de respuesta:
 | Duplicado (`P2002`), usuario con grabaciones, referencia inválida (`P2003`) | 409 |
 | Body demasiado grande | 413 |
 | Cualquier otro error | 500 `Internal server error` |
+
+## Problemas conocidos
+
+| Problema | Por qué pasa | Qué hacer |
+| --- | --- | --- |
+| `npm run seed` borra todo | El seed vacía las tablas antes de cargar los datos de prueba, y borra del almacenamiento los archivos de los `FileAsset` anteriores | Úsalo solo en desarrollo o para preparar la demo; nunca sobre datos reales |
+| CloudFront corta las peticiones largas a los 60 s | Es el tiempo máximo de espera de la distribución hacia el ALB | Las rutas lentas no esperan: `process` responde 202 y la transcripción sigue en segundo plano. `summarize` espera a Bedrock hasta `BEDROCK_TIMEOUT_MS` (60 s por defecto); con un resumen muy largo puede tocar ese límite y responder 504 |
+| Una sola tarea en ECS | Socket.IO no tiene adaptador para varias instancias (un evento solo llegaría a los sockets de una tarea) y el sondeo de transcripciones se duplicaría | El servicio corre con 1 tarea. Para escalar habría que agregar el adaptador de Redis de Socket.IO y mover el sondeo a una cola |
+| La transcripción tarda en aparecer | Transcribe no avisa al terminar: el API consulta el trabajo cada 15 segundos | La vista y `npm run socket:demo` reciben `recording:status` en cuanto el sondeo ve el cambio |
+| Con `STORAGE_DRIVER=local` el reproductor no salta a un minuto | La ruta `/storage/local` manda el archivo completo y no atiende peticiones por rangos | Solo pasa en desarrollo; con S3, las URLs firmadas sí aceptan rangos |
+| Sin llaves de AWS, procesar, resumir y subir con URL directa responden 503 | La integración con AWS está apagada o el driver es `local` | Es lo esperado en desarrollo y en el CI; en producción el *task role* de ECS da los permisos |
+| `npm audit` reporta avisos | Vienen de dependencias de terceros (`effect` por Prisma, `cross-spawn` por `swagger-jsdoc`, `ws` por Socket.IO) y `npm audit fix` no los resuelve sin `--force` | El CI corre la auditoría como paso informativo, sin bloquear |
+| El check de SonarQube puede salir en rojo | Depende del token de SonarCloud (`SONAR_TOKEN`); si vence, el análisis no se puede autenticar | Generar un token nuevo en SonarCloud y actualizar el secreto del repositorio |
 
 ## Integrantes
 
