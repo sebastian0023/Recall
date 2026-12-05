@@ -12,7 +12,7 @@ const definition = {
     openapi: "3.0.3",
     info: {
         title: "Recall API",
-        version: "1.0.0",
+        version: "1.0.1",
         license: { name: "ISC", url: "https://opensource.org/license/isc-license-txt" },
         description: [
             "REST API de Recall: grabaciones de reuniones, clases y entrevistas, con su transcripción y sus resúmenes.",
