@@ -1,6 +1,6 @@
 {
   "name": "recall-api",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "REST API de Recall: transcripción y resúmenes con IA de reuniones, clases y entrevistas",
   "type": "module",
   "main": "dist/index.js",
