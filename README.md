@@ -126,6 +126,25 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `npm run socket:demo` | `tsx scripts/socket-demo.ts`: cliente de Socket.IO de consola para ver los eventos en vivo (ver [Probar el tiempo real](#probar-el-tiempo-real)) |
 | `npm run lint` | ESLint sobre todo el proyecto (`npm run lint:fix` corrige lo automático) |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | `vitest run`: corre todas las pruebas (ver [Pruebas](#pruebas)) |
+| `npm run test:watch` | `vitest` en modo observador |
+| `npm run test:coverage` | `vitest run --coverage`: pruebas y reporte de cobertura en `coverage/` |
+
+## Pruebas
+
+Las pruebas usan **Vitest** y **Supertest** y viven en [tests/](tests), fuera de `src/`, así `tsc` no las compila a `dist/`. Supertest llama directo a `app` ([src/app.ts](src/app.ts) no abre el puerto), sin levantar el servidor.
+
+```bash
+docker compose up -d db
+npm test
+npm run test:coverage
+```
+
+- **Base de datos propia:** las pruebas usan `recall_test` en el mismo PostgreSQL de `docker compose` (`postgresql://recall:recall@localhost:5432/recall_test`), nunca la de desarrollo. Antes de correr, [tests/setup/global.ts](tests/setup/global.ts) crea la base si no existe y aplica las migraciones (`prisma migrate deploy`). Para otra base usa `TEST_DATABASE_URL`; su nombre debe terminar en `_test`, porque las pruebas vacían sus tablas entre casos.
+- **Entorno fijo:** [tests/setup/test-env.ts](tests/setup/test-env.ts) pone `NODE_ENV=test`, un `JWT_SECRET` solo de prueba, `STORAGE_DRIVER=local` en una carpeta temporal, `S3_BUCKET` vacío y `LOG_LEVEL=silent`. No usa tu `.env` para nada de esto.
+- **Sin servicios externos:** [tests/setup/mocks.ts](tests/setup/mocks.ts) reemplaza con `vi.mock` el envío de correos y los clientes de Amazon Transcribe y de Bedrock: las pruebas no mandan correos ni llaman a AWS.
+- **Una suite a la vez:** los archivos de prueba corren uno tras otro (`fileParallelism: false`) porque comparten la base de datos. [tests/helpers/db.ts](tests/helpers/db.ts) trae `resetDatabase()` para vaciar las tablas y `createUser()` para crear un usuario con su token.
+- **Cobertura:** `npm run test:coverage` mide `src/` (sin el cliente generado de Prisma ni `src/index.ts`) y deja el reporte HTML en `coverage/index.html`.
 
 ## Datos de prueba (seed)
 
@@ -604,6 +623,8 @@ recall-api/
 │   ├── migrations/           # migraciones versionadas
 │   └── seed.ts               # datos de prueba (npm run seed)
 ├── scripts/                  # socket-demo.ts (npm run socket:demo)
+├── tests/                    # pruebas con Vitest + Supertest (setup/, helpers/ y *.test.ts)
+├── vitest.config.ts
 ├── seed/assets/              # avatares y audio de ejemplo que sube el seed
 ├── public/                   # CSS de las vistas y js/recording-live.js (Socket.IO en el detalle)
 ├── views/                    # plantillas Handlebars (layouts/, recordings/, users/, login, register)
