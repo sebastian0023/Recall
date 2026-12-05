@@ -558,7 +558,7 @@ El nivel se cambia con `LOG_LEVEL` en el `.env` (por defecto `info`); por ejempl
 - **Archivos:** sube, reemplaza, consulta (el archivo dentro de la grabación, del usuario y de `/auth/me`), descarga (302 a la URL firmada y el archivo con su `Content-Type` y `Content-Disposition`), elimina y comprueba el 404 después, para el audio y para el avatar. Errores: muy grande (413), tipo no permitido (422), `.exe` renombrado a `.png` (422), sin archivo o en otro campo (400), sin sesión (401) y archivo ajeno (403). Los archivos de prueba están en [docs/postman-files/](docs/postman-files): en Postman elige esa carpeta como *working directory* (Settings → General) y con newman usa `--working-dir`. Necesita `STORAGE_DRIVER=local` o S3 configurado.
 - **Servicio de terceros:** `process`, `summarize` y la subida directa a S3 con sus errores. Sin AWS (como en el CI) aceptan 503 `EXTERNAL_SERVICE_UNAVAILABLE`; con AWS, el 201/202 o el error del servicio.
 - **Verificación de correo, Recuperar contraseña y Correo del proyecto (resumen listo):** el token solo viaja en el correo, así que estas carpetas **necesitan Mailpit** (`docker compose up -d`) y lo leen por su API (variable `{{mailpitUrl}}`, por defecto `http://localhost:8025`). Registran un usuario nuevo, leen su correo, usan el enlace y comprueban los casos de error: token inexistente, token ya usado, enlace anterior invalidado por un reenvío, `forgot-password` con correo inexistente (mismo 200 genérico), contraseña débil, la contraseña anterior que deja de servir, y la acción sin verificar (403 `EMAIL_NOT_VERIFIED`, con Laura del seed). El usuario que crean se borra al final de la carpeta Recuperar contraseña. El token expirado no se puede probar en la colección: pon `VERIFY_TOKEN_TTL=5s`, pide un enlace, espera y ábrelo (responde 400 `Token expired`).
-- Las peticiones usan el token de `{{adminToken}}`; la carpeta Permisos prueba 401 y 403 con `{{userToken}}`. Las dos variables se llenan solas: las peticiones de login de la carpeta Auth guardan el `accessToken` del admin (`adminToken`) y de Ana López (`userToken`), así que hay que correr la carpeta Auth antes que las demás (Run collection ya lo hace en orden).
+- Las contraseñas de los usuarios del seed salen de la variable `{{seedPassword}}` del entorno. Las peticiones usan el token de `{{adminToken}}`; la carpeta Permisos prueba 401 y 403 con `{{userToken}}`. Las dos variables se llenan solas: las peticiones de login de la carpeta Auth guardan el `accessToken` del admin (`adminToken`) y de Ana López (`userToken`), así que hay que correr la carpeta Auth antes que las demás (Run collection ya lo hace en orden).
 - Al menos una petición por endpoint, más los casos de error: cuerpo inválido, id inexistente, id mal formado, duplicado (409), JSON mal formado y ruta inexistente.
 - Casos de seguridad: registro con `role: "ADMIN"` (400), login sin contraseña (400), la misma respuesta para contraseña incorrecta y correo inexistente, la contraseña nunca aparece en las respuestas, sin token (401) y tokens alterados (401): `sub` cambiado, firma modificada, `alg: none` y firmado con otra clave. Los tokens alterados se generan en el *pre-request* a partir de un token real.
 - **Token expirado:** no se puede automatizar en la colección. Para probarlo, pon `JWT_EXPIRES_IN=5s` en el `.env`, reinicia el API, inicia sesión, espera 5 segundos y repite la petición: responde 401 `Token expired`.
@@ -567,7 +567,20 @@ El nivel se cambia con `LOG_LEVEL` en el `.env` (por defecto `info`); por ejempl
 - Cada petición trae pruebas del status esperado. Para correr toda la colección en orden: **Run collection** en Postman, o desde la terminal:
 
 ```bash
-npx newman run docs/api.postman_collection.json --working-dir docs/postman-files
+npx newman run docs/api.postman_collection.json -e docs/postman/local.postman_environment.json --working-dir docs/postman-files
+```
+
+**Entornos.** [docs/postman/](docs/postman) trae dos entornos, sin tokens guardados (los tokens los llena la carpeta Auth al correr):
+
+| Entorno | `baseUrl` | `env` | `seedPassword` | Mailpit |
+| --- | --- | --- | --- | --- |
+| `local.postman_environment.json` | `http://localhost:3000` | `local` | `Recall2026!` (la del seed) | `mailpitUrl=http://localhost:8025` |
+| `production.postman_environment.json` | La URL pública de CloudFront | `production` | La contraseña de los usuarios de prueba de producción (ver la sección de producción) | No existe |
+
+Con `env=production`, las carpetas **Verificación de correo**, **Recuperar contraseña** y **Correo del proyecto** se saltan (`pm.execution.skipRequest()` en el *pre-request* de cada carpeta), porque leen los tokens de los correos desde Mailpit, que en producción no existe. Solo corren las de Laura (usuaria sin verificar del seed), que no necesitan correo. Todo lo demás corre igual que en local, con las mismas respuestas de error (400, 401, 403, 404, 409, 413 y 422), y la colección borra lo que crea: después de correrla, la base de datos y el almacenamiento quedan con las mismas filas y archivos que antes.
+
+```bash
+npx newman run docs/api.postman_collection.json -e docs/postman/production.postman_environment.json --working-dir docs/postman-files
 ```
 
 El CI corre la colección con `STORAGE_DRIVER=local`, así la carpeta Archivos pasa sin credenciales de AWS.
