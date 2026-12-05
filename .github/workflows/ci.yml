@@ -61,6 +61,67 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Auditoría de dependencias (informativa)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+  test:
+    name: Pruebas y cobertura
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://recall:recall@localhost:5432/recall_test
+      TEST_DATABASE_URL: postgresql://recall:recall@localhost:5432/recall_test
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: recall
+          POSTGRES_PASSWORD: recall
+          POSTGRES_DB: recall_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U recall"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply migrations
+        run: npm run db:deploy
+
+      - name: Pruebas con cobertura
+        run: npm run test:coverage
+
+      - name: Resumen de cobertura
+        if: always()
+        run: |
+          test -f coverage/coverage-summary.json || exit 0
+          node -e '
+            const t = require("./coverage/coverage-summary.json").total;
+            const lines = ["### Cobertura de las pruebas", "", "| Métrica | % | Cubiertas |", "| --- | --- | --- |"];
+            for (const k of ["lines", "statements", "functions", "branches"]) lines.push(`| ${k} | ${t[k].pct} % | ${t[k].covered}/${t[k].total} |`);
+            for (const line of lines) console.log(line);
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir el reporte de cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
   database:
     name: Migraciones, seed y colección de Postman
     runs-on: ubuntu-latest

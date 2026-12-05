@@ -597,6 +597,17 @@ Los workflows están en [.github/workflows/](.github/workflows/) y corren en cad
 | Workflow | Qué hace |
 | --- | --- |
 | `ci.yml` | **Lint** (ESLint), **typecheck + build** (`prisma validate`, `tsc`) y un job con PostgreSQL de servicio que aplica las migraciones, corre el seed dos veces (para comprobar que es repetible), arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos |
+
+Jobs de `ci.yml`:
+
+| Job (id) | Nombre del check | Qué revisa |
+| --- | --- | --- |
+| `lint` | Lint (ESLint) | `npm run lint` |
+| `build` | Typecheck y build | `prisma validate`, `tsc` y `npm run build`. Además corre `npm audit --audit-level=high` de forma **informativa** (`continue-on-error`): hoy reporta avisos que vienen de dependencias de terceros (`effect` por la CLI de Prisma, `cross-spawn` por `swagger-jsdoc` y `ws` por Socket.IO) y `npm audit fix` sin `--force` no los resuelve, así que el reporte queda en el log sin bloquear |
+| `test` | **Pruebas y cobertura** | Con un PostgreSQL de servicio (base `recall_test`): `npm ci` con la caché de `setup-node`, `npm run db:deploy` y `npm run test:coverage` (ver [Pruebas](#pruebas)). Deja la tabla de cobertura en el resumen del workflow y sube la carpeta `coverage/` como artifact `coverage` (14 días). Es el check que exige la protección de `main` y del que depende el despliegue |
+| `database` | Migraciones, seed y colección de Postman | Migraciones, seed dos veces, arranque del API, newman, vistas, `X-Request-Id`, Swagger (redocly) y que el log no tenga contraseñas ni tokens |
+
+Ningún secreto vive en el YAML: el `JWT_SECRET` de `ci.yml` es solo para el CI (no lo usa ningún entorno real) y las pruebas usan su propio secreto de prueba; las contraseñas de PostgreSQL son las de la base desechable del servicio.
 | `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y **Quality Gate**: si no pasa, el workflow falla |
 | `docker.yml` | Construye la imagen con el [Dockerfile](Dockerfile); en push a `develop`/`main` la publica en GitHub Container Registry (`ghcr.io/<owner>/recall-api`) |
 
