@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Recall · Presentación final</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", Calibri, Arial, sans-serif; color: #1f2933; background: #e9edf2; }
+  .slide { width: 1280px; height: 720px; padding: 56px 72px 48px; background: #ffffff; position: relative; overflow: hidden; page-break-after: always; break-after: page; margin: 0 auto 24px; display: flex; flex-direction: column; }
+  @media print { .slide { margin: 0; } body { background: #ffffff; } }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+  .kicker { font-size: 18px; letter-spacing: 0.08em; text-transform: uppercase; color: #2563eb; font-weight: 600; margin: 0 0 8px; }
+  h1 { font-size: 46px; margin: 0 0 24px; color: #0f2a44; font-weight: 700; line-height: 1.15; }
+  h2 { font-size: 24px; margin: 0 0 10px; color: #0f2a44; }
+  p, li { font-size: 22px; line-height: 1.45; }
+  ul { margin: 0; padding-left: 26px; }
+  li { margin-bottom: 10px; }
+  .footer { position: absolute; left: 72px; right: 72px; bottom: 22px; display: flex; justify-content: space-between; font-size: 14px; color: #7b8794; }
+  .presenter { position: absolute; top: 28px; right: 72px; font-size: 15px; color: #52606d; background: #f0f4f8; padding: 6px 12px; border-radius: 999px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; flex: 1; }
+  .card { background: #f5f7fa; border: 1px solid #d9e2ec; border-radius: 14px; padding: 22px 26px; }
+  .card p, .card li { font-size: 20px; }
+  .accent { color: #2563eb; font-weight: 600; }
+  .muted { color: #7b8794; }
+  .cover { justify-content: center; background: linear-gradient(135deg, #0f2a44 0%, #1e4e8c 60%, #2563eb 100%); color: #ffffff; }
+  .cover h1 { color: #ffffff; font-size: 84px; margin-bottom: 8px; }
+  .cover .tag { font-size: 28px; color: #d6e4ff; margin: 0 0 48px; max-width: 900px; }
+  .cover .meta { font-size: 20px; color: #c3d4f0; line-height: 1.6; }
+  .cover .footer { color: #c3d4f0; }
+  .cover img { position: absolute; right: 72px; bottom: 60px; width: 120px; background: #ffffff; padding: 10px; border-radius: 12px; }
+  .placeholder { border: 3px dashed #f0b429; background: #fffbea; color: #8d6e00; border-radius: 14px; padding: 18px 22px; font-size: 19px; }
+  .url { font-family: Consolas, "Courier New", monospace; font-size: 40px; color: #0f2a44; background: #f0f4f8; padding: 22px 28px; border-radius: 14px; display: inline-block; }
+  .steps { counter-reset: step; list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 40px; }
+  .steps li { counter-increment: step; position: relative; padding-left: 48px; font-size: 20px; margin: 0; }
+  .steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; background: #2563eb; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 17px; }
+  .arch { display: flex; align-items: center; gap: 14px; margin: 10px 0 18px; }
+  .box { border: 2px solid #2563eb; border-radius: 12px; padding: 12px 14px; text-align: center; font-size: 18px; font-weight: 600; color: #0f2a44; background: #eef4ff; min-width: 150px; }
+  .box small { display: block; font-weight: 400; color: #52606d; font-size: 14px; margin-top: 4px; }
+  .arrow { font-size: 26px; color: #2563eb; }
+  .side { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .side .box { border-color: #3ebd93; background: #effcf6; }
+  table { border-collapse: collapse; width: 100%; font-size: 19px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #d9e2ec; }
+  th { color: #52606d; font-weight: 600; font-size: 16px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .big { font-size: 64px; font-weight: 700; color: #2563eb; line-height: 1; }
+  .stat { text-align: center; }
+  .stat p { font-size: 18px; margin: 6px 0 0; color: #52606d; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 24px; }
+  .pipeline { display: flex; gap: 12px; align-items: center; margin: 6px 0 22px; }
+  .job { flex: 1; border-radius: 12px; padding: 14px; text-align: center; font-size: 18px; font-weight: 600; background: #eef4ff; border: 2px solid #2563eb; }
+  .job.deploy { background: #effcf6; border-color: #3ebd93; }
+</style>
+</head>
+<body>
+
+<section class="slide cover">
+  <p class="kicker" style="color:#9ec5ff">Tecnologías de desarrollo en el servidor · Entrega final</p>
+  <h1>Recall</h1>
+  <p class="tag">El audio de reuniones, clases y entrevistas convertido en transcripción y resumen con IA, sin comprar un dispositivo.</p>
+  <div class="meta">
+    Emilio Daniel Guzmán Seda · Daniel Sebastián Macías Macías<br>
+    Profesor: Francisco Javier Sevilla Medina<br>
+    <span style="font-family: Consolas, monospace">https://&lt;id&gt;.cloudfront.net</span>
+  </div>
+  <img src="../img/iteso-logo.png" alt="ITESO">
+  <div class="footer"><span>ITESO · Diciembre de 2026</span><span>1</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Emilio · 1 min</span>
+  <p class="kicker">El proyecto</p>
+  <h1>Escuchar y tomar notas a la vez no funciona</h1>
+  <div class="cols">
+    <div class="card">
+      <h2>El problema</h2>
+      <ul>
+        <li>En una clase o una junta se pierde información mientras se escribe.</li>
+        <li>Las alternativas piden hardware de más de USD 150 (Plaud) o están pensadas para el inglés.</li>
+        <li>Las suscripciones se cobran en dólares.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Recall</h2>
+      <ul>
+        <li>Subes el audio desde el navegador.</li>
+        <li><span class="accent">Amazon Transcribe</span> lo transcribe en español, separando a cada hablante.</li>
+        <li><span class="accent">Claude Haiku 4.5 en Bedrock</span> genera el resumen con una plantilla: reunión, clase o entrevista.</li>
+        <li>El estado y los resúmenes llegan <span class="accent">en tiempo real</span>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>Recall · Entrega final</span><span>2</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Emilio maneja · Sebastián narra AWS · 4 min</span>
+  <p class="kicker">Demo en vivo desde producción</p>
+  <h1>Demo</h1>
+  <p><span class="url">https://&lt;id&gt;.cloudfront.net</span></p>
+  <ol class="steps" style="margin-top: 26px">
+    <li>Login como usuaria y como administrador; 403 en Usuarios</li>
+    <li>Validación que falla (400) y alta de una grabación</li>
+    <li>Un <code>.exe</code> renombrado a <code>.png</code> se rechaza (422)</li>
+    <li>Subida del audio a S3 (bucket privado)</li>
+    <li>Transcribir: el estado cambia en las dos sesiones sin recargar</li>
+    <li>Resumen con IA que aparece en la otra sesión</li>
+  </ol>
+  <div class="footer"><span>Recall · Entrega final</span><span>3</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Sebastián · 3 min</span>
+  <p class="kicker">Arquitectura de producción</p>
+  <h1>Cómo viaja una petición</h1>
+  <div class="arch">
+    <div class="box">Navegador<small>vistas y Socket.IO</small></div><span class="arrow">→</span>
+    <div class="box">CloudFront<small>HTTPS *.cloudfront.net</small></div><span class="arrow">→</span>
+    <div class="box">ALB<small>solo acepta a CloudFront</small></div><span class="arrow">→</span>
+    <div class="box">ECS Fargate<small>1 tarea · task role</small></div><span class="arrow">→</span>
+    <div class="box">RDS PostgreSQL 17<small>privada · usuario recall_app</small></div>
+  </div>
+  <div class="side">
+    <div class="box">S3<small>bucket privado · URLs firmadas</small></div>
+    <div class="box">Amazon Transcribe<small>lee el audio de S3</small></div>
+    <div class="box">Bedrock<small>Claude Haiku 4.5</small></div>
+    <div class="box">SSM Parameter Store<small>secretos de producción</small></div>
+  </div>
+  <p class="placeholder" style="margin-top: 22px">Diagrama preliminar hecho con las decisiones del plan (#67). Reemplazar por el diagrama final de la issue #58 cuando esté listo.</p>
+  <div class="footer"><span>Recall · Entrega final</span><span>4</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Sebastián</span>
+  <p class="kicker">Decisiones</p>
+  <h1>Por qué ECS + RDS + CloudFront y no Render</h1>
+  <div class="cols">
+    <div class="card">
+      <h2>Lo que nos dio AWS</h2>
+      <ul>
+        <li><b>HTTPS sin dominio propio:</b> CloudFront trae certificado para <code>*.cloudfront.net</code>; ACM no emite para el dominio del ALB.</li>
+        <li><b>Sin llaves:</b> la tarea usa un <i>task role</i> con permisos mínimos.</li>
+        <li>S3, Transcribe y Bedrock en la misma cuenta y región que el API.</li>
+        <li>Base de datos privada, solo accesible desde la tarea.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Plan B y costo</h2>
+      <ul>
+        <li><b>Plan B:</b> Render + Neon con la misma imagen y variables, si AWS no respondía a tiempo.</li>
+        <li><b>Costo:</b> unos USD 40–50 al mes sin capa gratuita (ALB, Fargate, RDS e IPv4 públicas).</li>
+        <li>Se apaga todo después de las calificaciones.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>Recall · Entrega final</span><span>5</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Sebastián</span>
+  <p class="kicker">Seguridad</p>
+  <h1>Secretos y permisos</h1>
+  <div class="cols">
+    <div class="card">
+      <ul>
+        <li>Secretos en <b>SSM Parameter Store</b>, distintos a los de desarrollo.</li>
+        <li>La base usa el usuario <b>recall_app</b>, no el maestro de RDS.</li>
+        <li>GitHub entra a AWS con <b>OIDC</b>: no hay llaves guardadas como secretos.</li>
+        <li>Ninguna credencial ni <code>.env</code> en el repositorio.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <ul>
+        <li><b>CORS</b> con lista de orígenes, nunca <code>*</code>.</li>
+        <li>Bucket privado: el audio solo sale con <b>URLs firmadas de 5 minutos</b>.</li>
+        <li>Los eventos van a las salas del dueño, de la grabación y de administradores; nunca a todos.</li>
+        <li>Contraseñas con bcrypt; tokens de correo de un solo uso.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>Recall · Entrega final</span><span>6</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Sebastián</span>
+  <p class="kicker">Límites conocidos</p>
+  <h1>Lo que decidimos no resolver todavía</h1>
+  <table>
+    <tr><th>Límite</th><th>Por qué</th><th>Cómo se resolvería</th></tr>
+    <tr><td><b>Una sola tarea en ECS</b></td><td>Socket.IO no comparte salas entre instancias y el sondeo de Transcribe se duplicaría</td><td>Adaptador de Redis y una cola para el sondeo</td></tr>
+    <tr><td><b>CloudFront corta a los 60 s</b></td><td>Tiempo máximo de espera hacia el ALB</td><td>Las tareas largas ya son asíncronas (202 + evento)</td></tr>
+    <tr><td><b>La transcripción tarda</b></td><td>Transcribe no avisa: se consulta cada 15 s</td><td>Notificaciones con EventBridge</td></tr>
+    <tr><td><b>El seed borra todo</b></td><td>Datos de prueba repetibles</td><td>Solo para desarrollo y para preparar la demo</td></tr>
+  </table>
+  <div class="footer"><span>Recall · Entrega final</span><span>7</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Emilio · 1 min</span>
+  <p class="kicker">Calidad</p>
+  <h1>Pruebas automatizadas</h1>
+  <div class="stats">
+    <div class="stat card"><div class="big">136</div><p>pruebas con Vitest y Supertest</p></div>
+    <div class="stat card"><div class="big">63.9 %</div><p>de líneas cubiertas</p></div>
+    <div class="stat card"><div class="big">100 %</div><p>en tokens, contraseñas, permisos y esquemas</p></div>
+    <div class="stat card"><div class="big">173</div><p>peticiones en Postman, también contra producción</p></div>
+  </div>
+  <div class="cols" style="grid-template-columns: 1fr 1fr 1fr; gap: 20px">
+    <div class="card"><h2>Unitarias</h2><p>JWT alterado y expirado, bcrypt, tokens de un solo uso, permisos, esquemas, archivos por contenido y errores 502/503/504.</p></div>
+    <div class="card"><h2>Integración HTTP</h2><p>Auth, roles, CRUD, archivos (413, 422, URL firmada), health checks y CORS contra una base de pruebas.</p></div>
+    <div class="card"><h2>Tiempo real</h2><p>Servidor real con <code>socket.io-client</code>: <code>UNAUTHORIZED</code>, <code>FORBIDDEN</code> y eventos solo para el dueño.</p></div>
+  </div>
+  <div class="footer"><span>Recall · Entrega final</span><span>8</span></div>
+</section>
+
+<section class="slide">
+  <span class="presenter">Emilio</span>
+  <p class="kicker">Integración y despliegue continuos</p>
+  <h1>Nada llega a producción sin pasar las pruebas</h1>
+  <div class="pipeline">
+    <div class="job">lint</div><span class="arrow">+</span>
+    <div class="job">build<br><small class="muted">typecheck · audit</small></div><span class="arrow">+</span>
+    <div class="job">test<br><small class="muted">Pruebas y cobertura</small></div><span class="arrow">+</span>
+    <div class="job">database<br><small class="muted">seed · Postman</small></div><span class="arrow">→</span>
+    <div class="job deploy">deploy<br><small class="muted">solo en main · OIDC</small></div>
+  </div>
+  <ul>
+    <li><code>main</code> protegida: solo entra por PR aprobado y con todos los checks en verde.</li>
+    <li>Recorrido real: un PR que cambia la versión de la API sin actualizar <code>package.json</code> → la prueba falla y GitHub bloquea el merge → corrección → merge → despliegue en ECS.</li>
+  </ul>
+  <p class="placeholder" style="margin-top: 14px">Agregar las capturas del recorrido del pipeline (issue #64): check en rojo, merge bloqueado, corrección en verde y despliegue.</p>
+  <div class="footer"><span>Recall · Entrega final</span><span>9</span></div>
+</section>
+
+<section class="slide cover">
+  <p class="kicker" style="color:#9ec5ff">Cierre</p>
+  <h1 style="font-size: 60px">Gracias</h1>
+  <p class="tag">Un API en producción con servicio de terceros, archivos privados, tiempo real, pruebas y despliegue continuo.</p>
+  <div class="meta">
+    Siguiente: escalar con el adaptador de Redis, paginación y una regla del bucket para borrar los JSON de Transcribe.<br>
+    Repositorio: github.com/sebastian0023/Recall · Documentación: /docs
+  </div>
+  <div class="footer"><span>¿Preguntas?</span><span>10</span></div>
+</section>
+
+</body>
+</html>
