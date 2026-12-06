@@ -51,16 +51,8 @@
           "value": "recall-audio-prod"
         },
         {
-          "name": "SMTP_HOST",
-          "value": "smtp.gmail.com"
-        },
-        {
-          "name": "SMTP_PORT",
-          "value": "465"
-        },
-        {
-          "name": "SMTP_SECURE",
-          "value": "true"
+          "name": "GOOGLE_CALLBACK_URL",
+          "value": "https://<CLOUDFRONT_DOMAIN>/google_confirm"
         }
       ],
       "secrets": [
@@ -71,6 +63,38 @@
         {
           "name": "JWT_SECRET",
           "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/JWT_SECRET"
+        },
+        {
+          "name": "SMTP_HOST",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/SMTP_HOST"
+        },
+        {
+          "name": "SMTP_PORT",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/SMTP_PORT"
+        },
+        {
+          "name": "SMTP_SECURE",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/SMTP_SECURE"
+        },
+        {
+          "name": "SMTP_USER",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/SMTP_USER"
+        },
+        {
+          "name": "SMTP_PASS",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/SMTP_PASS"
+        },
+        {
+          "name": "MAIL_FROM",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/MAIL_FROM"
+        },
+        {
+          "name": "GOOGLE_CLIENT_ID",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/GOOGLE_CLIENT_ID"
+        },
+        {
+          "name": "GOOGLE_CLIENT_SECRET",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/GOOGLE_CLIENT_SECRET"
         }
       ],
       "logConfiguration": {
