@@ -15,6 +15,24 @@ jobs:
     name: Análisis y Quality Gate
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # Base de datos desechable para las pruebas: Sonar recibe la cobertura (coverage/lcov.info) y la usa en el Quality Gate
+    env:
+      DATABASE_URL: postgresql://recall:recall@localhost:5432/recall_test
+      TEST_DATABASE_URL: postgresql://recall:recall@localhost:5432/recall_test
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: recall
+          POSTGRES_PASSWORD: recall
+          POSTGRES_DB: recall_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U recall"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +48,11 @@ jobs:
 
       - name: ESLint report para Sonar
         run: npm run lint:report
+
+      - name: Pruebas con cobertura para Sonar
+        run: |
+          npm run db:deploy
+          npm run test:coverage
 
       - name: SonarQube scan
         uses: SonarSource/sonarqube-scan-action@v5
