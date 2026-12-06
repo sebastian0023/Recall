@@ -527,7 +527,7 @@ Las pruebas usan **Vitest** y **Supertest**, viven en `tests/` (fuera de `src/`)
 | Integración (tiempo real) | 1 | Servidor real en un puerto aleatorio con `socket.io-client`: rechazo `UNAUTHORIZED`, códigos de `recording:join` y eventos que llegan al dueño y al administrador, y no a otro usuario |
 | Humo | 1 | La base de pruebas y el flujo mínimo de registro y login |
 
-**Resultado:** 151 pruebas en 17 archivos, todas en verde. Cobertura de `src/`: **64.7 % de líneas**, 62.5 % de sentencias, 59.0 % de funciones y 47.5 % de ramas; los módulos de seguridad (tokens, contraseñas, permisos y esquemas) tienen 100 % de líneas. En el CI corren en el job **Pruebas y cobertura**, que deja la tabla de cobertura en el resumen del workflow y sube el reporte como artifact.
+**Resultado:** 170 pruebas en 19 archivos, todas en verde. Cobertura de `src/`: **65.3 % de líneas**, 63.1 % de sentencias, 60.1 % de funciones y 49.1 % de ramas; los módulos de seguridad (tokens, contraseñas, permisos y esquemas) tienen 100 % de líneas. En el CI corren en el job **Pruebas y cobertura**, que deja la tabla de cobertura en el resumen del workflow y sube el reporte como artifact.
 
 ## Roles y permisos
 
