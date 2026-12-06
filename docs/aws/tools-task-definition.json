@@ -15,7 +15,7 @@
   "containerDefinitions": [
     {
       "name": "tools",
-      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/recall-api:tools",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/recall-api:tools-<TAG>",
       "essential": true,
       "environment": [
         {

@@ -644,11 +644,13 @@ Todas usan el layout [views/layouts/main.hbs](views/layouts/main.hbs) con la bar
 
 ## CI/CD (GitHub Actions)
 
-Los workflows están en [.github/workflows/](.github/workflows/) y corren en cada `git push` (cualquier rama) y en los Pull Requests hacia `develop` y `main`.
+Los workflows están en [.github/workflows/](.github/workflows/). `ci.yml` corre en cada `git push` (cualquier rama) y en los Pull Requests hacia `develop` y `main`; al integrar en `main` además **despliega a producción**.
 
 | Workflow | Qué hace |
 | --- | --- |
-| `ci.yml` | **Lint** (ESLint), **typecheck + build** (`prisma validate`, `tsc`) y un job con PostgreSQL de servicio que aplica las migraciones, corre el seed dos veces (para comprobar que es repetible), arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos |
+| `ci.yml` | **Lint** (ESLint), **typecheck + build** (`prisma validate`, `tsc`), **pruebas con cobertura**, un job con PostgreSQL de servicio que aplica las migraciones, corre el seed dos veces (para comprobar que es repetible), arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos, y el **despliegue a AWS** (solo en `main`) |
+| `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y la cobertura de las pruebas (`coverage/lcov.info`, con un PostgreSQL de servicio) y **Quality Gate**: si no pasa, el workflow falla. Corre en los Pull Requests y en push a `main` |
+| `docker.yml` | En cada Pull Request comprueba que el [Dockerfile](Dockerfile) construye. No publica: el único registro de imágenes es Amazon ECR, y lo llena el job `deploy` |
 
 Jobs de `ci.yml`:
 
@@ -658,10 +660,11 @@ Jobs de `ci.yml`:
 | `build` | Typecheck y build | `prisma validate`, `tsc` y `npm run build`. Además corre `npm audit --audit-level=high` de forma **informativa** (`continue-on-error`): hoy reporta avisos que vienen de dependencias de terceros (`effect` por la CLI de Prisma, `cross-spawn` por `swagger-jsdoc` y `ws` por Socket.IO) y `npm audit fix` sin `--force` no los resuelve, así que el reporte queda en el log sin bloquear |
 | `test` | **Pruebas y cobertura** | Con un PostgreSQL de servicio (base `recall_test`): `npm ci` con la caché de `setup-node`, `npm run db:deploy` y `npm run test:coverage` (ver [Pruebas](#pruebas)). Deja la tabla de cobertura en el resumen del workflow y sube la carpeta `coverage/` como artifact `coverage` (14 días). Es el check que exige la protección de `main` y del que depende el despliegue |
 | `database` | Migraciones, seed y colección de Postman | Migraciones, seed dos veces, arranque del API, newman, vistas, `X-Request-Id`, Swagger (redocly) y que el log no tenga contraseñas ni tokens |
+| `deploy` | Despliegue a producción (ECS) | Solo en push a `main` (o a mano con *Run workflow*) y después de que pasen los cuatro anteriores. Pide credenciales temporales por **OIDC** al rol `recall-github-deploy` (sin llaves de AWS en GitHub), construye en un runner ARM64 la imagen del API (`recall-api:<sha>`) y la de tools (`recall-api:tools-<sha>`), las sube a ECR, corre las **migraciones** como tarea de ECS (si fallan, se detiene y sigue la versión anterior), despliega la revisión nueva del servicio esperando a que quede estable (con *circuit breaker* y rollback) y comprueba que `/health/live` de la URL pública devuelva el SHA nuevo |
 
 Ningún secreto vive en el YAML: el `JWT_SECRET` de `ci.yml` es solo para el CI (no lo usa ningún entorno real) y las pruebas usan su propio secreto de prueba; las contraseñas de PostgreSQL son las de la base desechable del servicio.
-| `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y la cobertura de las pruebas (`coverage/lcov.info`, con un PostgreSQL de servicio) y **Quality Gate**: si no pasa, el workflow falla |
-| `docker.yml` | Construye la imagen con el [Dockerfile](Dockerfile); en push a `develop`/`main` la publica en GitHub Container Registry (`ghcr.io/<owner>/recall-api`) |
+
+**Despliegue.** El job `deploy` usa el environment `production` de GitHub, que solo acepta la rama `main` y guarda el ARN del rol (`AWS_DEPLOY_ROLE_ARN`) y la URL pública (`PROD_URL`). El rol solo lo puede asumir ese environment de este repositorio y sus permisos ([docs/aws/github-deploy-policy.json](docs/aws/github-deploy-policy.json)) se limitan a subir imágenes a `recall-api`, registrar task definitions, actualizar el servicio `recall-api`, correr `recall-tools` y pasar los dos roles de Recall a ECS. En `main` una corrida nueva no cancela a la que está desplegando: se forma en la cola.
 
 Para que SonarQube funcione hay que configurarlo una vez:
 

@@ -5,13 +5,16 @@ on:
     branches: ["**"]
   pull_request:
     branches: [main, develop]
+  # Volver a desplegar a mano (Actions → CI → Run workflow). Solo despliega desde las ramas que permite el environment production
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# En una rama, un push nuevo cancela la corrida anterior. En main no: cancelarla podría cortar un despliegue a la mitad
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   NODE_VERSION: "24"
@@ -210,3 +213,127 @@ jobs:
       - name: Logs del servidor
         if: always()
         run: cat server.log || true
+
+  # Despliegue continuo a AWS (ECS Fargate). Corre después de que pasen todos los checks, solo en push a main (o a mano).
+  # Sin llaves de AWS en GitHub: el job pide credenciales temporales por OIDC al rol recall-github-deploy, que solo puede
+  # asumir el environment production de este repositorio (y el environment solo acepta la rama main)
+  deploy:
+    name: Despliegue a producción (ECS)
+    needs: [lint, build, test, database]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04-arm # Fargate corre en ARM64 (Graviton): la imagen se construye nativa, sin emulación
+    environment:
+      name: production
+      url: ${{ vars.PROD_URL }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+      CLUSTER: recall
+      SERVICE: recall-api
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: AWS CLI (si el runner ARM no la trae)
+        run: |
+          if ! command -v aws >/dev/null; then
+            curl -sSfL https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip -o "$RUNNER_TEMP/awscli.zip"
+            unzip -q "$RUNNER_TEMP/awscli.zip" -d "$RUNNER_TEMP"
+            sudo "$RUNNER_TEMP/aws/install"
+          fi
+          aws --version
+
+      - name: Credenciales temporales de AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Login a ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Versión de este despliegue
+        run: |
+          echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          echo "IMAGE=${{ steps.ecr.outputs.registry }}/recall-api" >> "$GITHUB_ENV"
+
+      - name: Build y push de las imágenes (API y tools)
+        run: |
+          docker build --target runtime -t "$IMAGE:$TAG" .
+          docker build --target tools -t "$IMAGE:tools-$TAG" -t "$IMAGE:tools" .
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:tools-$TAG"
+          docker push "$IMAGE:tools"
+
+      - name: Task definitions de esta versión
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          DOMAIN="${PROD_URL#https://}"
+          for f in task-definition tools-task-definition; do
+            sed -e "s|<ACCOUNT_ID>|$ACCOUNT_ID|g" -e "s|<CLOUDFRONT_DOMAIN>|$DOMAIN|g" -e "s|<TAG>|$TAG|g" \
+              "docs/aws/$f.json" > "$RUNNER_TEMP/$f.json"
+            if grep -q '<[A-Z_]*>' "$RUNNER_TEMP/$f.json"; then echo "::error::Quedó un placeholder sin reemplazar en $f.json"; exit 1; fi
+          done
+          TOOLS_TD=$(aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/tools-task-definition.json" \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "TOOLS_TD=$TOOLS_TD" >> "$GITHUB_ENV"
+        env:
+          PROD_URL: ${{ vars.PROD_URL }}
+
+      # Antes de cambiar el API: si una migración falla, el despliegue se detiene y sigue corriendo la versión anterior
+      - name: Migraciones (tarea de ECS de una sola ejecución)
+        run: |
+          NETWORK=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].networkConfiguration' --output json)
+          TASK=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE --task-definition "$TOOLS_TD" \
+            --network-configuration "$NETWORK" --started-by "github-$GITHUB_RUN_ID" --query 'tasks[0].taskArn' --output text)
+          echo "Tarea: ${TASK##*/}"
+          aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK"
+          EXIT_CODE=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --query 'tasks[0].containers[0].exitCode' --output text)
+          aws logs get-log-events --log-group-name /ecs/recall-tools --log-stream-name "tools/tools/${TASK##*/}" \
+            --query 'events[].message' --output text | tr '\t' '\n' || true
+          if [ "$EXIT_CODE" != "0" ]; then echo "::error::Las migraciones terminaron con código $EXIT_CODE"; exit 1; fi
+
+      # Registra la revisión nueva, actualiza el servicio y espera a que quede estable. El servicio tiene circuit breaker
+      # con rollback: si la versión nueva no pasa el health check del ALB (/health/ready), ECS regresa a la anterior
+      - name: Despliegue del API
+        id: deploy
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ runner.temp }}/task-definition.json
+          cluster: recall
+          service: recall-api
+          wait-for-service-stability: true
+
+      - name: Smoke test contra la URL pública
+        run: |
+          curl -sf "$PROD_URL/health/ready"
+          echo
+          for _ in $(seq 1 12); do
+            VERSION=$(curl -sf "$PROD_URL/health/live" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)
+            if [ "$VERSION" = "$TAG" ]; then
+              echo "En producción: $VERSION"
+              {
+                echo "### Despliegue"
+                echo ""
+                echo "| | |"
+                echo "| --- | --- |"
+                echo "| URL | $PROD_URL |"
+                echo "| Versión | \`$TAG\` |"
+                echo "| Revisión de ECS | \`${TASK_DEFINITION_ARN##*/}\` |"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::/health/live responde la versión '$VERSION' y no $TAG: ¿ECS regresó a la versión anterior?"
+          exit 1
+        env:
+          PROD_URL: ${{ vars.PROD_URL }}
+          TASK_DEFINITION_ARN: ${{ steps.deploy.outputs.task-definition-arn }}
