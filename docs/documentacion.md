@@ -831,7 +831,7 @@ Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni
 | Workflow | Qué revisa |
 | --- | --- |
 | `ci.yml` | ESLint; `prisma validate`, typecheck, build y `npm audit` informativo; un job **Pruebas y cobertura** con PostgreSQL de servicio (`npm run test:coverage`, reporte como artifact); con un PostgreSQL y un Mailpit de servicio y `STORAGE_DRIVER=local` aplica las migraciones, corre el seed dos veces (con sus archivos), arranca el API, corre la colección de Postman con newman (`--working-dir docs/postman-files`), revisa que las vistas muestren datos con una sesión real, valida la especificación OpenAPI con redocly y revisa que el log no tenga contraseñas ni tokens. |
-| `sonarqube.yml` | Análisis de SonarQube Cloud (bugs, code smells, duplicación y vulnerabilidades) con quality gate: si no pasa, el workflow falla. |
+| `sonarqube.yml` | Análisis de SonarQube Cloud (bugs, code smells, duplicación, vulnerabilidades y cobertura de las pruebas) con quality gate: si no pasa, el workflow falla. |
 | `docker.yml` | Construye la imagen del API; en push a `develop` o `main` la publica en GitHub Container Registry. |
 
 ## Consideraciones

@@ -660,7 +660,7 @@ Jobs de `ci.yml`:
 | `database` | Migraciones, seed y colección de Postman | Migraciones, seed dos veces, arranque del API, newman, vistas, `X-Request-Id`, Swagger (redocly) y que el log no tenga contraseñas ni tokens |
 
 Ningún secreto vive en el YAML: el `JWT_SECRET` de `ci.yml` es solo para el CI (no lo usa ningún entorno real) y las pruebas usan su propio secreto de prueba; las contraseñas de PostgreSQL son las de la base desechable del servicio.
-| `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y **Quality Gate**: si no pasa, el workflow falla |
+| `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y la cobertura de las pruebas (`coverage/lcov.info`, con un PostgreSQL de servicio) y **Quality Gate**: si no pasa, el workflow falla |
 | `docker.yml` | Construye la imagen con el [Dockerfile](Dockerfile); en push a `develop`/`main` la publica en GitHub Container Registry (`ghcr.io/<owner>/recall-api`) |
 
 Para que SonarQube funcione hay que configurarlo una vez:
