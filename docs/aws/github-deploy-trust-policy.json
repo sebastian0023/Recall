@@ -11,7 +11,7 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:sebastian0023/Recall:environment:production"
+          "token.actions.githubusercontent.com:sub": "repo:sebastian0023@130592260/Recall@1420141762:environment:production"
         }
       }
     }
