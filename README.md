@@ -2,6 +2,56 @@
 
 **Recall** es el REST API de una plataforma web que recibe audio de reuniones, clases y entrevistas, lo transcribe (Amazon Transcribe) y genera resúmenes con IA (Amazon Bedrock), sin depender de un dispositivo dedicado.
 
+## Producción
+
+El API está desplegado en AWS y se publica con HTTPS en un dominio de CloudFront (sin dominio propio). El cliente son las vistas web que sirve el mismo API.
+
+| Qué | URL |
+| --- | --- |
+| **Cliente** (vistas web) | <https://dh70cid773wxv.cloudfront.net/login> |
+| **API** (URL base) | `https://dh70cid773wxv.cloudfront.net/api/v1` |
+| Documentación interactiva (Swagger) | <https://dh70cid773wxv.cloudfront.net/docs> |
+| Health check | <https://dh70cid773wxv.cloudfront.net/health/ready>: 200 si la base de datos responde |
+| Versión desplegada | <https://dh70cid773wxv.cloudfront.net/health/live>: `version` es el SHA corto del commit |
+| Tiempo real (Socket.IO) | `wss://dh70cid773wxv.cloudfront.net` |
+
+**Usuarios de prueba en producción.** Son los del [seed](#datos-de-prueba-seed), con otra contraseña: la de `SEED_PASSWORD` de producción, que **se entrega aparte** junto con esta URL (este repositorio es público y `Recall2026!` daría acceso de administrador a cualquiera).
+
+| Usuario | Rol | Para probar |
+| --- | --- | --- |
+| `sebastian@recall.app` | `ADMIN` | Ver y editar todo, listar y borrar usuarios, cambiar roles |
+| `ana.lopez@recall.app` | `USER` | Sus grabaciones, transcripciones y resúmenes; 403 con las de otros |
+| `laura.sanchez@recall.app` | `USER`, correo **sin verificar** | 403 `EMAIL_NOT_VERIFIED` al crear, procesar o subir |
+
+Los demás usuarios del seed (`emilio@`, `carlos.ramirez@`, `mariana.torres@` y `diego.hernandez@`, todos `@recall.app`) son `USER`. En producción el API **no manda correos a `@recall.app`** (`MAIL_BLOCKED_DOMAINS`): ese dominio no es nuestro. Para probar la verificación de correo, la recuperación de contraseña o el aviso de resumen listo, registra una cuenta con un correo real; el login con Google también funciona.
+
+**Integrantes:** Daniel Sebastián Macías Macías ([@sebastian0023](https://github.com/sebastian0023)) y Emilio Daniel Guzmán Seda ([@Danieltlacuache](https://github.com/Danieltlacuache)). Ver [Integrantes](#integrantes).
+
+### Arquitectura
+
+```mermaid
+flowchart LR
+    C["Navegador, Postman<br/>o socket.io-client"] -->|"HTTPS y WSS"| CF["CloudFront<br/>*.cloudfront.net"]
+    CF -->|"HTTP :80<br/>solo desde CloudFront"| ALB["Application<br/>Load Balancer"]
+    ALB -->|":3000<br/>health check /health/ready"| API["ECS Fargate ARM64<br/>servicio recall-api"]
+    API -->|"TLS, usuario recall_app"| RDS[("RDS PostgreSQL 17<br/>privada")]
+    API --> S3[("S3<br/>recall-audio-prod")]
+    API --> TR["Amazon Transcribe"]
+    API --> BR["Amazon Bedrock<br/>Claude Haiku 4.5"]
+    API -->|"SMTP 465"| MAIL["Gmail"]
+    API -->|"OAuth 2.0"| GOOGLE["Google"]
+    C -.->|"PUT y GET con URL firmada"| S3
+    SSM["SSM Parameter Store<br/>secretos"] -.->|"al arrancar la tarea"| API
+    API -.->|"logs JSON"| CW["CloudWatch Logs"]
+    GH["GitHub Actions<br/>OIDC"] -->|"imágenes"| ECR["ECR<br/>recall-api"]
+    GH -->|"migraciones y despliegue"| API
+    ECR -.-> API
+```
+
+- **Cada capa solo acepta a la anterior:** el ALB solo recibe tráfico de CloudFront (security group con la *prefix list* de CloudFront), las tareas solo del ALB y RDS solo de las tareas. RDS no tiene IP pública.
+- **Sin llaves de AWS:** el API usa los permisos de su *task role* (S3, Transcribe y Bedrock) y los secretos le llegan de SSM Parameter Store al arrancar. GitHub despliega con credenciales temporales por OIDC.
+- **Despliegue continuo:** cada integración en `main` que pasa los checks construye las imágenes, aplica las migraciones y actualiza el servicio. Ver [Despliegue en AWS](#despliegue-en-aws) y [Configuración para el cliente](#configuración-para-el-cliente).
+
 ## Qué incluye
 
 - **Persistencia:** PostgreSQL 17 + Prisma 7, con CRUD de users, recordings, transcriptions y summaries, y migraciones versionadas.
@@ -15,7 +65,8 @@
 - **Servicio de terceros:** transcripción con Amazon Transcribe y resúmenes con Claude Haiku 4.5 en Amazon Bedrock, desde un solo módulo con tiempo límite y errores 502/503/504. Ver [Servicio de terceros](#servicio-de-terceros-amazon-transcribe-y-claude-en-amazon-bedrock).
 - **Archivos:** audio de la grabación (privado) y foto de perfil (pública), subidos con multer y validados por contenido, guardados en S3 o en disco local con URLs firmadas que vencen. Ver [Almacenamiento](#almacenamiento-de-archivos), [Subida](#subida-de-archivos-multipart) y [Descarga](#consulta-descarga-y-eliminación-de-archivos).
 - **Tiempo real** con Socket.IO en el mismo puerto, autenticado con el mismo token: el estado de la transcripción, los resúmenes nuevos y los cambios de audio llegan sin recargar. Ver [Tiempo real](#tiempo-real-socketio) y [Probar el tiempo real](#probar-el-tiempo-real).
-- **CI/CD** con GitHub Actions: ESLint, build, migraciones + seed + colección, SonarQube e imagen Docker.
+- **CI/CD** con GitHub Actions: ESLint, build, pruebas con cobertura, migraciones + seed + colección, SonarQube con Quality Gate y **despliegue continuo a AWS** al integrar en `main`.
+- **Producción en AWS:** ECS Fargate detrás de un ALB y CloudFront (HTTPS), RDS PostgreSQL privada, S3, secretos en SSM y logs en CloudWatch. Ver [Producción](#producción) y [Despliegue en AWS](#despliegue-en-aws).
 
 El documento del proyecto (versión 5) está en la raíz: [documentacion.pdf](documentacion.pdf). Su fuente editable es [docs/documentacion.md](docs/documentacion.md): para regenerar el PDF, abre el archivo en VS Code con la extensión **Markdown PDF** (`yzane.markdown-pdf`, recomendada en `.vscode/extensions.json`), haz clic derecho → *Markdown PDF: Export (pdf)* y reemplaza `documentacion.pdf` en la raíz con el resultado. El encabezado y el pie de página ya están configurados en `.vscode/settings.json`.
 
@@ -27,7 +78,7 @@ El documento del proyecto (versión 5) está en la raíz: [documentacion.pdf](do
 | Validación | zod |
 | Runtime | Node.js 24 LTS |
 | Framework | Express 5 |
-| Base de datos | PostgreSQL 17 (Docker Compose) |
+| Base de datos | PostgreSQL 17 (Docker Compose en local, Amazon RDS en producción) |
 | ORM | Prisma 7 |
 | Autenticación | bcryptjs (contraseñas) + jsonwebtoken (JWT HS256) |
 | Logging | pino + pino-http (pino-pretty en desarrollo) |
@@ -38,6 +89,8 @@ El documento del proyecto (versión 5) está en la raíz: [documentacion.pdf](do
 | Vistas | Handlebars (express-handlebars) |
 | Linter | ESLint + typescript-eslint |
 | Gestor de paquetes | npm |
+| Infraestructura | AWS: ECS Fargate (ARM64), Application Load Balancer, CloudFront, RDS, S3, ECR, SSM Parameter Store y CloudWatch Logs |
+| CI/CD | GitHub Actions (OIDC hacia AWS) y SonarQube Cloud |
 
 ## Requisitos
 
@@ -115,6 +168,32 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `AWS_MAX_ATTEMPTS`, `BEDROCK_MAX_RETRIES` | Reintentos con espera ante errores temporales: intentos totales en Transcribe y S3 (por defecto `2`) y reintentos en Bedrock (por defecto `1`) |
 | `BEDROCK_BASE_URL` | Opcional. Cambia la URL de Bedrock; sirve para simular un servicio que no responde (por ejemplo `http://localhost:9`). Vacía usa la de AWS |
 
+#### Desarrollo y producción
+
+En desarrollo todo sale del `.env`. En producción no hay `.env`: los valores no secretos van en el `environment` de la task definition ([docs/aws/task-definition.json](docs/aws/task-definition.json)) y los secretos en **SSM Parameter Store** (`/recall/prod/*`), que ECS inyecta al arrancar la tarea.
+
+| Variable | Desarrollo (`.env`) | Producción | Dónde vive en producción |
+| --- | --- | --- | --- |
+| `NODE_ENV` | `development` | `production` | Task definition |
+| `PORT`, `LOG_LEVEL` | `3000`, `info` | `3000`, `info` | Task definition |
+| `APP_URL`, `CORS_ORIGINS` | `http://localhost:3000` | `https://dh70cid773wxv.cloudfront.net` | Task definition |
+| `TRUST_PROXY` | Vacía | `2` (CloudFront → ALB) | Task definition |
+| `APP_VERSION` | Vacía (`dev`) | SHA corto del commit | La pone el pipeline en la task definition |
+| `DATABASE_URL` | PostgreSQL de Docker Compose | RDS con el usuario `recall_app` y `sslmode=verify-full` | SSM (SecureString) |
+| `JWT_SECRET` | El de ejemplo | Aleatorio, generado con `openssl rand` | SSM (SecureString) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `MAIL_FROM` | Mailpit (`localhost:1025`) | Gmail (`smtp.gmail.com:465` con TLS) | SSM (String) |
+| `SMTP_PASS` | Vacía | Contraseña de aplicación de Gmail | SSM (SecureString) |
+| `MAIL_BLOCKED_DOMAINS` | Vacía | `recall.app` | Task definition |
+| `GOOGLE_CLIENT_ID` | Opcional | Cliente OAuth de Google Cloud | SSM (String) |
+| `GOOGLE_CLIENT_SECRET` | Opcional | Secreto del mismo cliente | SSM (SecureString) |
+| `GOOGLE_CALLBACK_URL` | `http://localhost:3000/google_confirm` | `https://dh70cid773wxv.cloudfront.net/google_confirm` | Task definition |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Llaves de un usuario de IAM | **No existen**: el API usa el *task role* `recall-api-task` | — |
+| `AWS_REGION`, `STORAGE_DRIVER` | `us-east-1`, `s3` | `us-east-1`, `s3` | Task definition |
+| `S3_BUCKET` | `recall-audio-dev` | `recall-audio-prod` | Task definition |
+| `SEED_PASSWORD` | Vacía (`Recall2026!`) | Aleatoria; se entrega aparte | SSM (SecureString), solo en la task de tools |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `recall` | No se usan (son de Docker Compose) | — |
+| Las demás (`JWT_EXPIRES_IN`, vigencias, tiempos límite y tamaños máximos) | Valor por defecto | Valor por defecto | El código |
+
 > Todas las rutas del API, excepto `/health`, `/health/live`, `/health/ready`, `register` y `login`, exigen `Authorization: Bearer <token>`. Ver [Roles y permisos](#roles-y-permisos).
 
 ## Scripts
@@ -149,7 +228,7 @@ npm run test:coverage
 - **Entorno fijo:** [tests/setup/test-env.ts](tests/setup/test-env.ts) pone `NODE_ENV=test`, un `JWT_SECRET` solo de prueba, `STORAGE_DRIVER=local` en una carpeta temporal, `S3_BUCKET` vacío y `LOG_LEVEL=silent`. No usa tu `.env` para nada de esto.
 - **Sin servicios externos:** [tests/setup/mocks.ts](tests/setup/mocks.ts) reemplaza con `vi.mock` el envío de correos y los clientes de Amazon Transcribe y de Bedrock: las pruebas no mandan correos ni llaman a AWS.
 - **Una suite a la vez:** los archivos de prueba corren uno tras otro (`fileParallelism: false`) porque comparten la base de datos. [tests/helpers/db.ts](tests/helpers/db.ts) trae `resetDatabase()` para vaciar las tablas y `createUser()` para crear un usuario con su token.
-- **Cobertura:** `npm run test:coverage` mide `src/` (sin el cliente generado de Prisma ni `src/index.ts`) y deja el reporte HTML en `coverage/index.html`.
+- **Cobertura:** `npm run test:coverage` mide `src/` (sin el cliente generado de Prisma ni los puntos de arranque `src/index.ts` y `src/server.ts`) y deja el reporte HTML en `coverage/index.html`.
 
 **Qué cubren** (170 pruebas en 19 archivos, todas en verde; 65.3 % de líneas, 63.1 % de sentencias, 60.1 % de funciones y 49.1 % de ramas):
 
@@ -400,7 +479,7 @@ En el sondeo en segundo plano no hay petición: la línea lleva el `recordingId`
 
 ## Tiempo real (Socket.IO)
 
-Socket.IO corre en el **mismo puerto** que el API: [src/index.ts](src/index.ts) crea el servidor HTTP con `http.createServer(app)` y [src/realtime/io.ts](src/realtime/io.ts) monta Socket.IO encima con `initRealtime(httpServer)`. Ese módulo es el único que crea el `Server`; el resto del código lo pide con `getIo()`. El CORS es el mismo del API (`CORS_ORIGINS`, con credenciales).
+Socket.IO corre en el **mismo puerto** que el API: [src/server.ts](src/server.ts) crea el servidor HTTP con `http.createServer(app)` y [src/realtime/io.ts](src/realtime/io.ts) monta Socket.IO encima con `initRealtime(httpServer)`. Ese módulo es el único que crea el `Server`; el resto del código lo pide con `getIo()`. El CORS es el mismo del API (`CORS_ORIGINS`, con credenciales).
 
 **Autenticación.** Cada conexión pasa por un middleware (`io.use`) que toma el token de `socket.handshake.auth.token` (con o sin `Bearer `) o, si no viene, de la cookie `recall_session` de las vistas. Lo valida con **la misma función que `requireAuth`** (`userFromToken` en [src/middlewares/auth.ts](src/middlewares/auth.ts)): firma HS256, vencimiento y que el usuario siga existiendo en la BD.
 
@@ -642,6 +721,151 @@ Hechas con Handlebars ([express-handlebars](https://github.com/express-handlebar
 
 Todas usan el layout [views/layouts/main.hbs](views/layouts/main.hbs) con la barra de navegación. Los parámetros se validan con el mismo middleware `validate` del API: un id mal formado muestra una página de error 400, y uno inexistente, una página 404.
 
+## Configuración para el cliente
+
+Lo que necesita un cliente (otra app web, una app móvil, Postman o un script) para usar el API de producción.
+
+| Qué | Valor |
+| --- | --- |
+| URL base del API | `https://dh70cid773wxv.cloudfront.net/api/v1` |
+| Formato | JSON (`Content-Type: application/json`); las subidas de archivos van como `multipart/form-data` |
+| Errores | `{ "error": { "message", "details"?, "code"?, "requestId" } }` con el status HTTP correcto. Ver [Validaciones y errores](#validaciones-y-errores) |
+| Sesión | `Authorization: Bearer <accessToken>` |
+| Tiempo real | `wss://dh70cid773wxv.cloudfront.net` (Socket.IO, ruta por defecto `/socket.io`) |
+| Orígenes permitidos (CORS) | `https://dh70cid773wxv.cloudfront.net` |
+| Encabezados que el navegador puede leer | `X-Request-Id` (el id de la petición en el log) y `Content-Disposition` |
+
+**Sesión.**
+
+- **Clientes en otro dominio, apps móviles y Postman:** `POST /api/v1/auth/login` con `{ "email", "password" }` devuelve `data.accessToken`; mándalo en cada petición como `Authorization: Bearer <accessToken>`. Vence en una hora (`JWT_EXPIRES_IN=1h`) y no hay *refresh token*: con un 401, vuelve a iniciar sesión.
+- **Las vistas web** (mismo origen) usan la cookie `recall_session` que crea `/login`: `HttpOnly`, `Secure` y `SameSite=Lax`. Con `SameSite=Lax` el navegador no la manda en las peticiones `fetch` o XHR que hace otro sitio, así que **un cliente en otro dominio no puede usar la cookie**: debe usar el token. No se cambia a `SameSite=None` porque cualquier sitio podría hacer peticiones con la sesión del usuario (CSRF), y el único cliente que la usa está en el mismo origen.
+
+**Tiempo real.** CloudFront deja pasar WebSockets; el socket se autentica con el mismo token:
+
+```js
+import { io } from "socket.io-client";
+
+const socket = io("https://dh70cid773wxv.cloudfront.net", { auth: { token: accessToken } });
+socket.on("connect_error", (err) => console.log(err.message, err.data?.code)); // UNAUTHORIZED sin token válido
+```
+
+Los eventos y las rooms están en [Tiempo real](#tiempo-real-socketio).
+
+**CORS.** El API solo responde con `Access-Control-Allow-Origin` a los orígenes de `CORS_ORIGINS`; el navegador bloquea las respuestas para cualquier otro. Postman, `curl` y las apps móviles no mandan `Origin` y no les afecta. Socket.IO usa la misma lista.
+
+**Subir audio desde el navegador.** `POST /api/v1/recordings/upload-url` devuelve una URL firmada de S3 y el navegador hace el `PUT` directo al bucket. Por eso el origen del cliente también tiene que estar en el CORS del bucket ([docs/aws/s3-cors-prod.json](docs/aws/s3-cors-prod.json)). Un cliente que no es web no lo necesita.
+
+**Agregar el dominio de un cliente nuevo.**
+
+1. En [docs/aws/task-definition.json](docs/aws/task-definition.json), agrega el origen a `CORS_ORIGINS`, separado por coma, con `https://` y sin `/` al final: `"https://<CLOUDFRONT_DOMAIN>,https://app.ejemplo.com"`.
+2. Si ese cliente sube audio desde el navegador, agrégalo también a `AllowedOrigins` de [docs/aws/s3-cors-prod.json](docs/aws/s3-cors-prod.json).
+3. Abre un Pull Request. Al integrarlo en `main`, el pipeline despliega la task definition nueva con el CORS actualizado. El CORS del bucket no lo aplica el pipeline: pégalo en la consola (S3 → `recall-audio-prod` → *Permissions* → *CORS*).
+4. Comprueba que el origen quedó permitido:
+
+   ```bash
+   curl -s -o /dev/null -D - -H "Origin: https://app.ejemplo.com" https://dh70cid773wxv.cloudfront.net/health | grep -i access-control-allow-origin
+   ```
+
+## Despliegue en AWS
+
+Todo vive en `us-east-1` y lleva la etiqueta `Project=recall`. Las plantillas están en [docs/aws/](docs/aws/) con marcadores en lugar de los valores propios de la cuenta: `<ACCOUNT_ID>`, `<CLOUDFRONT_DOMAIN>`, `<TAG>` (SHA corto del commit), `<ALB_DNS>` y `<CALLER_REFERENCE>`.
+
+### Piezas
+
+| Pieza | Recurso | Configuración | Archivo |
+| --- | --- | --- | --- |
+| Red | VPC por defecto y tres security groups: `recall-alb-sg`, `recall-api-sg` y `recall-db-sg` | ALB: puerto 80 solo desde la *prefix list* de CloudFront (`pl-3b927c52`). Tareas: 3000 solo desde el ALB. RDS: 5432 solo desde las tareas | — |
+| Base de datos | RDS `recall-prod` | PostgreSQL 17.12, `db.t4g.micro`, 20 GB `gp3` cifrados, Single-AZ, **sin IP pública**, respaldos de 1 día y protección contra borrado. El usuario maestro `recall_admin` tiene la contraseña en Secrets Manager; el API usa `recall_app`, dueño de la base `recall`, sin superusuario ni permiso para crear bases o roles. TLS con `sslmode=verify-full` (la imagen trae el CA de RDS en `NODE_EXTRA_CA_CERTS`) | [rds-setup.sql](docs/aws/rds-setup.sql) |
+| Imágenes | ECR `recall-api` | `recall-api:<sha>` (el API, etapa `runtime` del [Dockerfile](Dockerfile)) y `recall-api:tools-<sha>` (migraciones y seed, etapa `tools`) | [Dockerfile](Dockerfile) |
+| Cómputo | ECS: cluster `recall` y servicio `recall-api` | Fargate **ARM64** (Graviton), 0.25 vCPU y 512 MB, 1 tarea, *circuit breaker* con rollback e IP pública para llegar a ECR y SSM sin NAT. La task `recall-tools` corre las migraciones y el seed | [task-definition.json](docs/aws/task-definition.json), [tools-task-definition.json](docs/aws/tools-task-definition.json) |
+| Balanceador | ALB `recall-alb` y target group `recall-api-tg` | Listener HTTP:80; destinos por IP en el puerto 3000; health check `/health/ready` cada 15 s; 30 s para drenar conexiones al reemplazar una tarea | — |
+| HTTPS | CloudFront | Certificado de `*.cloudfront.net`, HTTP → HTTPS (301), **sin caché** (`Managed-CachingDisabled`), reenvía encabezados, cookies y query (`Managed-AllViewer`), WebSockets y 60 s de espera al origen | [cloudfront-distribution.json](docs/aws/cloudfront-distribution.json) |
+| Archivos | S3 `recall-audio-prod` | Privado (*Block Public Access*), cifrado AES256 y CORS solo desde la URL pública | [s3-cors-prod.json](docs/aws/s3-cors-prod.json) |
+| Secretos | SSM Parameter Store `/recall/prod/*` | SecureString: `DATABASE_URL`, `JWT_SECRET`, `SMTP_PASS`, `GOOGLE_CLIENT_SECRET` y `SEED_PASSWORD`. String: los demás | — |
+| Permisos | IAM: `recall-ecs-execution`, `recall-api-task` y `recall-github-deploy` | Ejecución: bajar imágenes, escribir logs y leer solo `/recall/prod/*`. Tarea: el bucket, Transcribe y Bedrock. Despliegue: OIDC desde el environment `production` del repositorio | [ecs-task-trust-policy.json](docs/aws/ecs-task-trust-policy.json), [ecs-execution-policy.json](docs/aws/ecs-execution-policy.json), [task-role-policy.json](docs/aws/task-role-policy.json), [github-deploy-trust-policy.json](docs/aws/github-deploy-trust-policy.json), [github-deploy-policy.json](docs/aws/github-deploy-policy.json) |
+| Logs | CloudWatch: `/ecs/recall-api` y `/ecs/recall-tools` | JSON de pino, 30 días | — |
+
+### Cómo se armó
+
+El primer despliegue se hizo una vez a mano con la AWS CLI, en este orden. Desde entonces el pipeline se encarga de las imágenes, las migraciones y el servicio.
+
+1. **Red:** los tres security groups de la tabla.
+2. **Base de datos:** el subnet group `recall-db-subnets` y la instancia de RDS, pública solo durante la preparación y únicamente para la IP de quien la hizo. Se corre [rds-setup.sql](docs/aws/rds-setup.sql) con `psql` (su encabezado explica cómo; la contraseña de `recall_app` se genera en el momento y nunca aparece en la terminal), se guarda `DATABASE_URL` en SSM y la instancia vuelve a ser privada.
+3. **Secretos:** `JWT_SECRET` (`openssl rand`), `SMTP_*`, `MAIL_FROM`, `GOOGLE_*` y `SEED_PASSWORD` en SSM. Los valores se escriben con `aws ssm put-parameter --cli-input-json file://…` desde un archivo temporal con permisos 600, para que no queden en el historial ni en la lista de procesos.
+4. **Permisos:** los roles de ejecución y de tarea con sus políticas.
+5. **Imágenes:** el repositorio de ECR y las primeras imágenes (`docker build --platform linux/arm64 --target runtime` y `--target tools`).
+6. **ECS y ALB:** los grupos de logs, el cluster, las task definitions, el ALB con su target group y el servicio. Cada plantilla se llena así antes de registrarla:
+
+   ```bash
+   sed -e "s/<ACCOUNT_ID>/$ACCOUNT_ID/g" -e "s/<CLOUDFRONT_DOMAIN>/$CLOUDFRONT_DOMAIN/g" -e "s/<TAG>/$TAG/g" \
+     docs/aws/task-definition.json > /tmp/task-definition.json
+   aws ecs register-task-definition --cli-input-json file:///tmp/task-definition.json
+   ```
+
+7. **CloudFront:** la distribución con el DNS del ALB como origen.
+8. **S3:** el bucket con su CORS.
+9. **Despliegue continuo:** el rol `recall-github-deploy` y el environment `production` de GitHub (ver [CI/CD](#cicd-github-actions)).
+
+### Despliegue continuo, migraciones y seed
+
+- **Al integrar en `main`** el job `deploy` construye las imágenes, aplica las migraciones con una tarea de `recall-tools` (`npm run db:deploy`), actualiza el servicio y comprueba la versión en la URL pública. Ver [CI/CD](#cicd-github-actions). Para volver a desplegar `main` sin cambios: *Actions* → *CI* → *Run workflow*.
+- **El seed** no corre solo porque **borra todos los datos**. Se lanza a mano con la misma task de tools; la red es la del servicio:
+
+  ```bash
+  NETWORK=$(aws ecs describe-services --cluster recall --services recall-api --query 'services[0].networkConfiguration' --output json)
+  aws ecs run-task --cluster recall --launch-type FARGATE --task-definition recall-tools \
+    --network-configuration "$NETWORK" \
+    --overrides '{"containerOverrides":[{"name":"tools","command":["npm","run","seed"]}]}'
+  aws logs tail /ecs/recall-tools --since 10m
+  ```
+
+- **Volver a una versión anterior:** el *circuit breaker* lo hace solo si la versión nueva no pasa el health check. A mano: `aws ecs update-service --cluster recall --service recall-api --task-definition recall-api:<revisión>`.
+
+### Antes de subir un cambio
+
+Los mismos pasos del CI, en local:
+
+```bash
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+docker build --target runtime -t recall-api:local .   # la imagen que se despliega (Fargate usa --platform linux/arm64)
+```
+
+### Logs y monitoreo
+
+```bash
+aws logs tail /ecs/recall-api --follow                              # el log del API (JSON, una línea por petición)
+aws logs tail /ecs/recall-api --since 1h --filter-pattern '"<requestId>"' # todo lo de una petición (X-Request-Id)
+aws ecs describe-services --cluster recall --services recall-api \
+  --query 'services[0].{revision:taskDefinition,running:runningCount,deployments:deployments[].rolloutState}'
+```
+
+El estado del health check está en la consola: *EC2* → *Target groups* → `recall-api-tg` → *Targets*.
+
+### Equivalencias con Render
+
+| En Render | En este despliegue |
+| --- | --- |
+| **Deploy Hook** (URL secreta que dispara un despliegue) | **OIDC**: GitHub Actions pide credenciales temporales al rol `recall-github-deploy`, que solo acepta el environment `production` de este repositorio. No hay ninguna URL ni llave que se pueda filtrar |
+| **Auto-Deploy** | ECS no mira el repositorio (equivale a *Auto-Deploy* desactivado): solo despliega el job `deploy`, después de que pasen los checks en `main` |
+| **Health Check Path** | Health check del target group: `/health/ready`. El ALB solo manda tráfico a tareas sanas y ECS reemplaza las que fallan |
+| Pestaña **Logs** | CloudWatch Logs (`/ecs/recall-api`), con `aws logs tail` o en la consola |
+| **Environment** y *Secret Files* | `environment` de la task definition (valores no secretos) y SSM Parameter Store (secretos) |
+| *Rollback* | Automático con el *circuit breaker*, o a mano con una revisión anterior de la task definition |
+| Tipo de instancia | Fargate: 0.25 vCPU y 512 MB en ARM64 |
+| PostgreSQL de Render | RDS PostgreSQL 17 privada, con un usuario de permisos mínimos |
+
+### Costo, pausa y apagado
+
+Encendido cuesta alrededor de **US$1.5 al día** (Fargate, RDS, ALB e IPs públicas). La infraestructura existe solo para la entrega final.
+
+- **Pausar** (deja de cobrar el cómputo; el ALB sigue): `aws ecs update-service --cluster recall --service recall-api --desired-count 0` y `aws rds stop-db-instance --db-instance-identifier recall-prod`. Mientras tanto la URL responde 503.
+- **Reanudar:** `aws rds start-db-instance --db-instance-identifier recall-prod`, esperar a que esté disponible (`aws rds wait db-instance-available …`) y `aws ecs update-service … --desired-count 1`.
+- **Apagar para siempre:** quitar la protección contra borrado de RDS y borrar los recursos con la etiqueta `Project=recall`. El *identity provider* OIDC de GitHub se queda: lo comparten otros proyectos de la cuenta.
+
 ## CI/CD (GitHub Actions)
 
 Los workflows están en [.github/workflows/](.github/workflows/). `ci.yml` corre en cada `git push` (cualquier rama) y en los Pull Requests hacia `develop` y `main`; al integrar en `main` además **despliega a producción**.
@@ -851,3 +1075,5 @@ Formato de respuesta:
 
 - **Daniel Sebastián Macías Macías:** conexión, modelos, CRUD, validaciones, manejo de errores y autenticación
 - **Emilio Daniel Guzmán Seda:** seed, vistas con Handlebars (incluido el registro), roles y permisos, colección de Postman y casos de seguridad, CI/CD y documento
+
+En la entrega final: **Daniel Sebastián** preparó el API para producción y armó la infraestructura en AWS (RDS, ECS, ALB, CloudFront, S3 y SSM), el despliegue continuo con OIDC, la protección de `main` y la documentación de producción; **Emilio** hizo las pruebas automatizadas (Vitest y Supertest), la colección de Postman contra producción, el recorrido del pipeline, el documento final y la presentación.
