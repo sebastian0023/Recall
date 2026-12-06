@@ -1,8 +1,10 @@
 name: SonarQube
 
+# push solo en main: el plan gratuito de SonarCloud no deja leer el Quality Gate de otras ramas
+# ("not allowed to access data from non main branches"); el resto se analiza en su pull request
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened]
 
