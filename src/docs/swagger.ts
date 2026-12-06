@@ -2,6 +2,7 @@ import path from "node:path";
 import { Router } from "express";
 import swaggerJSDoc from "swagger-jsdoc";
 import swaggerUi from "swagger-ui-express";
+import { env } from "../config/env.js";
 import { parameters, requestBodies, responses, schemas } from "./schemas.js";
 
 // Carpeta raíz del código: src/ con npm run dev y dist/ después de npm run build.
@@ -22,7 +23,11 @@ const definition = {
             "Todas las respuestas de error tienen el formato `{ error: { message, details?, requestId } }`; `requestId` coincide con el encabezado `X-Request-Id`.",
         ].join("\n"),
     },
-    servers: [{ url: "/api/v1", description: "API v1 (mismo servidor que esta documentación)" }],
+    // Primero APP_URL: en producción "Try it out" llama a la URL pública (https://<id>.cloudfront.net/api/v1)
+    servers: [
+        { url: `${env.APP_URL}/api/v1`, description: "API v1 en APP_URL" },
+        { url: "/api/v1", description: "API v1 (mismo servidor que esta documentación)" },
+    ],
     tags: [
         { name: "Auth", description: "Registro, login y sesión" },
         { name: "Users", description: "Usuarios (perfil propio o administración)" },

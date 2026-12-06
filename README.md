@@ -41,7 +41,7 @@ El documento del proyecto (versión 5) está en la raíz: [documentacion.pdf](do
 
 ## Requisitos
 
-- Node.js 24
+- Node.js 24 o más nuevo (`.nvmrc` fija la 24, la misma del `Dockerfile` y del CI: `nvm use`; `engines` en `package.json` pide `>=24`)
 - Docker (con Docker Compose)
 
 ## Cómo correrlo
@@ -71,6 +71,7 @@ Verificación:
 
 ```bash
 curl localhost:3000/health
+curl localhost:3000/health/ready   # 200 si la base de datos responde; 503 si no
 curl -s localhost:3000/api/v1/auth/login -H "Content-Type: application/json" \
   -d '{"email":"ana.lopez@recall.app","password":"Recall2026!"}'   # devuelve data.accessToken
 curl localhost:3000/api/v1/recordings -H "Authorization: Bearer <accessToken>"
@@ -83,7 +84,9 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | Variable | Descripción |
 | --- | --- |
 | `PORT` | Puerto del API (3000) |
-| `NODE_ENV` | `development` (por defecto) o `production`. En producción los logs salen en JSON |
+| `NODE_ENV` | `development` (por defecto) o `production`. En producción los logs salen en JSON, las cookies llevan `Secure` y el API **no arranca** si falta `DATABASE_URL`, `JWT_SECRET`, `APP_URL` (con `https://`), `CORS_ORIGINS`, `S3_BUCKET` o `SMTP_HOST`: escribe una línea JSON con el nombre de la variable (nunca su valor) y termina con código 1 |
+| `TRUST_PROXY` | Cuántos proxies hay delante del API, para que `req.ip` sea la IP del cliente. Vacío en desarrollo (ninguno); `2` en producción (CloudFront → ALB). Solo acepta un número, no `true` |
+| `APP_VERSION` | Versión que devuelve `GET /health/live`. Vacía = `dev`; en producción el pipeline pone el SHA del commit |
 | `LOG_LEVEL` | Nivel mínimo del log: `fatal`, `error`, `warn`, `info` (por defecto), `debug`, `trace` o `silent`. Ver [Logs](#logs) |
 | `DATABASE_URL` | Cadena de conexión a PostgreSQL (obligatoria) |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Credenciales con las que Docker crea la BD |
@@ -110,7 +113,7 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `AWS_MAX_ATTEMPTS`, `BEDROCK_MAX_RETRIES` | Reintentos con espera ante errores temporales: intentos totales en Transcribe y S3 (por defecto `2`) y reintentos en Bedrock (por defecto `1`) |
 | `BEDROCK_BASE_URL` | Opcional. Cambia la URL de Bedrock; sirve para simular un servicio que no responde (por ejemplo `http://localhost:9`). Vacía usa la de AWS |
 
-> Todas las rutas del API, excepto `/health`, `register` y `login`, exigen `Authorization: Bearer <token>`. Ver [Roles y permisos](#roles-y-permisos).
+> Todas las rutas del API, excepto `/health`, `/health/live`, `/health/ready`, `register` y `login`, exigen `Authorization: Bearer <token>`. Ver [Roles y permisos](#roles-y-permisos).
 
 ## Scripts
 
@@ -146,10 +149,11 @@ npm run test:coverage
 - **Una suite a la vez:** los archivos de prueba corren uno tras otro (`fileParallelism: false`) porque comparten la base de datos. [tests/helpers/db.ts](tests/helpers/db.ts) trae `resetDatabase()` para vaciar las tablas y `createUser()` para crear un usuario con su token.
 - **Cobertura:** `npm run test:coverage` mide `src/` (sin el cliente generado de Prisma ni `src/index.ts`) y deja el reporte HTML en `coverage/index.html`.
 
-**Qué cubren** (136 pruebas en 16 archivos: 133 en verde y 3 de `/health/live` y `/health/ready` que se omiten solas mientras esas rutas no existan; 63.9 % de líneas, 61.5 % de sentencias, 58.1 % de funciones y 45.6 % de ramas):
+**Qué cubren** (151 pruebas en 17 archivos, todas en verde; 64.7 % de líneas, 62.5 % de sentencias, 59.0 % de funciones y 47.5 % de ramas):
 
 | Archivo | Tipo | Qué prueba |
 | --- | --- | --- |
+| `unit/env.test.ts` | Unitaria | Configuración en producción: nombra las variables que faltan, exige `https://` en `APP_URL`, nunca muestra el valor de un secreto; `TRUST_PROXY` y `APP_VERSION` |
 | `unit/token.test.ts` | Unitaria | JWT HS256 con solo `sub`, `iat` y `exp`; rechaza firma alterada, `sub` cambiado, otra clave, `alg: none` y token expirado |
 | `unit/password.test.ts` | Unitaria | bcrypt de 10 rondas con sal aleatoria; compara bien y mal |
 | `unit/one-time-token.test.ts` | Unitaria (con BD) | Solo se guarda el sha256; un solo uso, también con dos usos a la vez; vence; uno nuevo invalida el anterior |
@@ -163,7 +167,7 @@ npm run test:coverage
 | `integration/recordings.test.ts` | Integración | 403 por rol y por dueño, CRUD completo, 400 con `details`, 404, borrado en cascada y 503 sin AWS |
 | `integration/transcriptions-summaries.test.ts` | Integración | CRUD de transcripciones y resúmenes, 409 por duplicada y correo «Tu resumen está listo» |
 | `integration/files.test.ts` | Integración | Avatar y audio con el driver local: público, privado, URL firmada, firma alterada, 413, 422 y 409 |
-| `integration/health-cors.test.ts` | Integración | `/health`, `/health/live` y `/health/ready` (200 y 503), CORS permitido y no permitido, 404 en JSON |
+| `integration/health-cors.test.ts` | Integración | `/health`, `/health/live` (con la versión) y `/health/ready` (200, 503 si Prisma falla y 503 si la base no contesta en 2 s), CORS permitido y no permitido, 404 en JSON |
 | `integration/realtime.test.ts` | Integración | Socket.IO en un puerto aleatorio: `UNAUTHORIZED`, `recording:join` con sus códigos y eventos que llegan al dueño y al admin, y no a otro usuario |
 | `smoke.test.ts` | Humo | La base de pruebas: `/health`, base `_test`, registro sin correo real y login |
 
@@ -546,7 +550,7 @@ Con el API corriendo:
   - `components/responses`: los errores comunes (`BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`), `NoContent` (204) y `RecordingForbidden` (403 por grabación ajena o por `EMAIL_NOT_VERIFIED`).
 - Cada endpoint se documenta con un comentario `/** @openapi ... */` junto a su ruta, en el archivo de rutas de su módulo ([src/routes/](src/routes/)). Así, quien cambia una ruta ve su documentación. Las rutas protegidas declaran `security: [{ bearerAuth: [] }]`; las públicas, `security: []`. Cada descripción dice quién puede usar la ruta (`USER`, `ADMIN`, dueño o correo verificado), igual que la tabla de [Roles y permisos](#roles-y-permisos), y cada respuesta lleva su código real (200, 201, 202, 204, 400, 401, 403, 404 y 409).
 
-**Qué está documentado.** Todas las rutas del API (auth, users, recordings, transcriptions y summaries), `GET /health` y el login con Google. Las dos rutas de Google (`GET /auth/google` y el callback, que sale de `GOOGLE_CALLBACK_URL`) están fuera de `/api/v1` y solo **redirigen (302)**: se abren en el navegador, no con *Try it out*.
+**Qué está documentado.** Todas las rutas del API (auth, users, recordings, transcriptions y summaries), los tres health checks y el login con Google. `servers` trae primero `APP_URL` + `/api/v1`: en producción *Try it out* llama a la URL pública. Las dos rutas de Google (`GET /auth/google` y el callback, que sale de `GOOGLE_CALLBACK_URL`) están fuera de `/api/v1` y solo **redirigen (302)**: se abren en el navegador, no con *Try it out*.
 
 **Si cambias una ruta, actualiza su comentario `@openapi`.** La documentación debe coincidir con lo que responde el API: si un campo, ruta o código no existe, no va en ella. Redocly ignora cinco advertencias que no aplican (las rutas de Google no tienen 2xx ni 4xx y `/health` no tiene 4xx) en [.redocly.lint-ignore.yaml](.redocly.lint-ignore.yaml).
 
@@ -737,11 +741,13 @@ Borrado **físico**, resuelto en el código (no con triggers; las llaves foráne
 
 ## Endpoints
 
-Prefijo `/api/v1` (excepto `/health`).
+Prefijo `/api/v1` (excepto los health checks).
 
 | Módulo | Método y ruta | Respuesta |
 | --- | --- | --- |
-| Health | `GET /health` | 200 `{ status: "ok" }` |
+| Health | `GET /health` | 200 `{ status: "ok" }`. No consulta la base; la usa el CI |
+| Health | `GET /health/live` | 200 `{ status: "ok", version }`: el proceso está vivo. No consulta la base; `version` sale de `APP_VERSION` |
+| Health | `GET /health/ready` | 200 `{ status: "ok" }` si la base responde a `SELECT 1` en menos de 2 s; si no, 503 `{ status: "unavailable" }` (el detalle va al log). Es el health check del balanceador |
 | Auth | `POST /auth/register` | 201 usuario creado (rol `USER`); 409 si el correo ya existe; 400 si falta un campo, la contraseña mide menos de 8 o se envía `role` |
 | Auth | `POST /auth/login` | 200 `{ accessToken, tokenType, expiresIn, user }`; 401 `Incorrect email or password` (mismo mensaje si el correo no existe o la contraseña es incorrecta) |
 | Auth | `GET /auth/me` | 200 usuario autenticado, con `emailVerified` (401 sin sesión) |

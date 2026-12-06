@@ -11,30 +11,37 @@ afterAll(async () => {
     await prisma.$disconnect();
 });
 
-async function skipUntilHealthChecksExist(skip: (note?: string) => void) {
-    if ((await request(app).get("/health/live")).status === 404) skip("/health/live y /health/ready llegan con la issue #52");
-}
-
 describe("health (integración)", () => {
     it("/health responde 200", async () => {
         expect((await request(app).get("/health")).status).toBe(200);
     });
 
-    it("/health/live responde 200", async ({ skip }) => {
-        await skipUntilHealthChecksExist(skip);
-        expect((await request(app).get("/health/live")).status).toBe(200);
+    it("/health/live responde 200 con la versión desplegada", async () => {
+        const res = await request(app).get("/health/live");
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ status: "ok", version: expect.any(String) });
     });
 
-    it("/health/ready responde 200 con la base de datos arriba", async ({ skip }) => {
-        await skipUntilHealthChecksExist(skip);
-        expect((await request(app).get("/health/ready")).status).toBe(200);
+    it("/health/ready responde 200 con la base de datos arriba", async () => {
+        const res = await request(app).get("/health/ready");
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ status: "ok" });
     });
 
-    it("/health/ready responde 503 cuando Prisma falla", async ({ skip }) => {
-        await skipUntilHealthChecksExist(skip);
+    it("/health/ready responde 503 cuando Prisma falla, sin el detalle del error", async () => {
         vi.spyOn(prisma, "$queryRaw").mockRejectedValue(new Error("database is down"));
         vi.spyOn(prisma, "$queryRawUnsafe").mockRejectedValue(new Error("database is down"));
-        expect((await request(app).get("/health/ready")).status).toBe(503);
+        const res = await request(app).get("/health/ready");
+        expect(res.status).toBe(503);
+        expect(res.body).toEqual({ status: "unavailable" });
+    });
+
+    it("/health/ready responde 503 si la base no contesta en 2 segundos", async () => {
+        vi.spyOn(prisma, "$queryRaw").mockReturnValue(new Promise(() => undefined) as never);
+        const started = Date.now();
+        const res = await request(app).get("/health/ready");
+        expect(res.status).toBe(503);
+        expect(Date.now() - started).toBeLessThan(4000);
     });
 });
 
