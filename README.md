@@ -94,6 +94,8 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 | `JWT_EXPIRES_IN` | Duración de la sesión: segundos (`3600`) o un número con unidad (`30s`, `15m`, `1h`, `7d`). Por defecto `1h`. Para probar un token expirado, bájala (p. ej. `5s`) y reinicia el API |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Servidor SMTP. Por defecto `localhost:1025` (Mailpit, sin autenticación). Ver [Correo](#correo) |
 | `MAIL_FROM` | Remitente de los correos. Por defecto `Recall <no-reply@recall.local>` |
+| `MAIL_BLOCKED_DOMAINS` | Dominios a los que el API nunca manda correo (y sus subdominios), separados por comas. Vacía en desarrollo; en producción `recall.app`, el dominio de los usuarios del seed, que no es nuestro. El correo bloqueado se anota en el log (`Email not sent`, `reason: blocked_domain`) y la petición responde igual |
+| `SEED_PASSWORD` | Contraseña de los usuarios del seed. Vacía = `Recall2026!`. Con `NODE_ENV=production` es obligatoria, de 12 caracteres o más y distinta de `Recall2026!`; si no, el seed termina con código 1 **antes de borrar nada** |
 | `APP_URL` | Dirección pública del API; con ella se arman los enlaces de los correos. Por defecto `http://localhost:<PORT>` |
 | `VERIFY_TOKEN_TTL` | Vigencia del enlace de verificación de correo, con el mismo formato que `JWT_EXPIRES_IN`. Por defecto `24h` |
 | `RESET_TOKEN_TTL` | Vigencia del enlace para recuperar la contraseña. Por defecto `1h` |
@@ -149,11 +151,13 @@ npm run test:coverage
 - **Una suite a la vez:** los archivos de prueba corren uno tras otro (`fileParallelism: false`) porque comparten la base de datos. [tests/helpers/db.ts](tests/helpers/db.ts) trae `resetDatabase()` para vaciar las tablas y `createUser()` para crear un usuario con su token.
 - **Cobertura:** `npm run test:coverage` mide `src/` (sin el cliente generado de Prisma ni `src/index.ts`) y deja el reporte HTML en `coverage/index.html`.
 
-**Qué cubren** (151 pruebas en 17 archivos, todas en verde; 64.7 % de líneas, 62.5 % de sentencias, 59.0 % de funciones y 47.5 % de ramas):
+**Qué cubren** (170 pruebas en 19 archivos, todas en verde; 65.3 % de líneas, 63.1 % de sentencias, 60.1 % de funciones y 49.1 % de ramas):
 
 | Archivo | Tipo | Qué prueba |
 | --- | --- | --- |
-| `unit/env.test.ts` | Unitaria | Configuración en producción: nombra las variables que faltan, exige `https://` en `APP_URL`, nunca muestra el valor de un secreto; `TRUST_PROXY` y `APP_VERSION` |
+| `unit/env.test.ts` | Unitaria | Configuración en producción: nombra las variables que faltan, exige `https://` en `APP_URL`, nunca muestra el valor de un secreto; `TRUST_PROXY`, `APP_VERSION` y `MAIL_BLOCKED_DOMAINS` |
+| `unit/seed-password.test.ts` | Unitaria | `SEED_PASSWORD`: `Recall2026!` por defecto en desarrollo; en producción obligatoria, de 12 caracteres o más y distinta de la de desarrollo, sin mostrar el valor en el error |
+| `unit/mail-blocked-domains.test.ts` | Unitaria | Con `MAIL_BLOCKED_DOMAINS` no se llama al SMTP para ese dominio ni sus subdominios (sí para los demás) y el log no lleva el correo ni el enlace |
 | `unit/token.test.ts` | Unitaria | JWT HS256 con solo `sub`, `iat` y `exp`; rechaza firma alterada, `sub` cambiado, otra clave, `alg: none` y token expirado |
 | `unit/password.test.ts` | Unitaria | bcrypt de 10 rondas con sal aleatoria; compara bien y mal |
 | `unit/one-time-token.test.ts` | Unitaria (con BD) | Solo se guarda el sha256; un solo uso, también con dos usos a la vez; vence; uno nuevo invalida el anterior |
@@ -176,6 +180,8 @@ En el CI corren en el job **Pruebas y cobertura** (ver [CI/CD](#cicd-github-acti
 ## Datos de prueba (seed)
 
 `npm run seed` ([prisma/seed.ts](prisma/seed.ts)) borra el contenido de las tablas y vuelve a cargar los mismos registros dentro de una transacción. Se puede correr las veces que sea sin errores ni duplicados.
+
+**En producción** los usuarios son los mismos, pero la contraseña sale de `SEED_PASSWORD` (guardada en SSM, [prisma/seed-password.ts](prisma/seed-password.ts)) y no es `Recall2026!`: el repositorio es público y con ella cualquiera entraría como admin. Se entrega aparte, junto con la URL. Además el API no manda correos a `@recall.app` (`MAIL_BLOCKED_DOMAINS`): para probar el correo en producción, registra una cuenta con un correo real.
 
 | Entidad | Registros | Notas |
 | --- | --- | --- |
@@ -219,7 +225,7 @@ En `POST /recordings`, `userId` es opcional: si no se envía, la grabación qued
 
 El rol se cambia con `PATCH /users/:id` y `{ "role": "ADMIN" }`, solo como administrador. El registro siempre crea usuarios `USER` (enviar `role` responde 400); el primer administrador viene del seed o se asigna directamente en la base de datos.
 
-**Cómo probarlo.** `npm run seed` crea todos los usuarios con la contraseña `Recall2026!` (guardada con bcrypt en la BD):
+**Cómo probarlo.** `npm run seed` crea todos los usuarios con la contraseña `Recall2026!` (guardada con bcrypt en la BD; en producción, la de `SEED_PASSWORD`, ver [Datos de prueba](#datos-de-prueba-seed)):
 
 | Usuario del seed | Rol | Contraseña |
 | --- | --- | --- |
@@ -638,11 +644,13 @@ Todas usan el layout [views/layouts/main.hbs](views/layouts/main.hbs) con la bar
 
 ## CI/CD (GitHub Actions)
 
-Los workflows están en [.github/workflows/](.github/workflows/) y corren en cada `git push` (cualquier rama) y en los Pull Requests hacia `develop` y `main`.
+Los workflows están en [.github/workflows/](.github/workflows/). `ci.yml` corre en cada `git push` (cualquier rama) y en los Pull Requests hacia `develop` y `main`; al integrar en `main` además **despliega a producción**.
 
 | Workflow | Qué hace |
 | --- | --- |
-| `ci.yml` | **Lint** (ESLint), **typecheck + build** (`prisma validate`, `tsc`) y un job con PostgreSQL de servicio que aplica las migraciones, corre el seed dos veces (para comprobar que es repetible), arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos |
+| `ci.yml` | **Lint** (ESLint), **typecheck + build** (`prisma validate`, `tsc`), **pruebas con cobertura**, un job con PostgreSQL de servicio que aplica las migraciones, corre el seed dos veces (para comprobar que es repetible), arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos, y el **despliegue a AWS** (solo en `main`) |
+| `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y la cobertura de las pruebas (`coverage/lcov.info`, con un PostgreSQL de servicio) y **Quality Gate**: si no pasa, el workflow falla. Corre en los Pull Requests y en push a `main` |
+| `docker.yml` | En cada Pull Request comprueba que el [Dockerfile](Dockerfile) construye. No publica: el único registro de imágenes es Amazon ECR, y lo llena el job `deploy` |
 
 Jobs de `ci.yml`:
 
@@ -652,10 +660,11 @@ Jobs de `ci.yml`:
 | `build` | Typecheck y build | `prisma validate`, `tsc` y `npm run build`. Además corre `npm audit --audit-level=high` de forma **informativa** (`continue-on-error`): hoy reporta avisos que vienen de dependencias de terceros (`effect` por la CLI de Prisma, `cross-spawn` por `swagger-jsdoc` y `ws` por Socket.IO) y `npm audit fix` sin `--force` no los resuelve, así que el reporte queda en el log sin bloquear |
 | `test` | **Pruebas y cobertura** | Con un PostgreSQL de servicio (base `recall_test`): `npm ci` con la caché de `setup-node`, `npm run db:deploy` y `npm run test:coverage` (ver [Pruebas](#pruebas)). Deja la tabla de cobertura en el resumen del workflow y sube la carpeta `coverage/` como artifact `coverage` (14 días). Es el check que exige la protección de `main` y del que depende el despliegue |
 | `database` | Migraciones, seed y colección de Postman | Migraciones, seed dos veces, arranque del API, newman, vistas, `X-Request-Id`, Swagger (redocly) y que el log no tenga contraseñas ni tokens |
+| `deploy` | Despliegue a producción (ECS) | Solo en push a `main` (o a mano con *Run workflow*) y después de que pasen los cuatro anteriores. Pide credenciales temporales por **OIDC** al rol `recall-github-deploy` (sin llaves de AWS en GitHub), construye en un runner ARM64 la imagen del API (`recall-api:<sha>`) y la de tools (`recall-api:tools-<sha>`), las sube a ECR, corre las **migraciones** como tarea de ECS (si fallan, se detiene y sigue la versión anterior), despliega la revisión nueva del servicio esperando a que quede estable (con *circuit breaker* y rollback) y comprueba que `/health/live` de la URL pública devuelva el SHA nuevo |
 
 Ningún secreto vive en el YAML: el `JWT_SECRET` de `ci.yml` es solo para el CI (no lo usa ningún entorno real) y las pruebas usan su propio secreto de prueba; las contraseñas de PostgreSQL son las de la base desechable del servicio.
-| `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y la cobertura de las pruebas (`coverage/lcov.info`, con un PostgreSQL de servicio) y **Quality Gate**: si no pasa, el workflow falla |
-| `docker.yml` | Construye la imagen con el [Dockerfile](Dockerfile); en push a `develop`/`main` la publica en GitHub Container Registry (`ghcr.io/<owner>/recall-api`) |
+
+**Despliegue.** El job `deploy` usa el environment `production` de GitHub, que solo acepta la rama `main` y guarda el ARN del rol (`AWS_DEPLOY_ROLE_ARN`) y la URL pública (`PROD_URL`). El rol solo lo puede asumir ese environment de este repositorio y sus permisos ([docs/aws/github-deploy-policy.json](docs/aws/github-deploy-policy.json)) se limitan a subir imágenes a `recall-api`, registrar task definitions, actualizar el servicio `recall-api`, correr `recall-tools` y pasar los dos roles de Recall a ECS. En `main` una corrida nueva no cancela a la que está desplegando: se forma en la cola.
 
 Para que SonarQube funcione hay que configurarlo una vez:
 

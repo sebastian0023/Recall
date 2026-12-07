@@ -65,6 +65,12 @@ const SMTP_SECURE_RAW = (process.env.SMTP_SECURE || "false").toLowerCase();
 if (SMTP_SECURE_RAW !== "true" && SMTP_SECURE_RAW !== "false") {
   throw new Error(`SMTP_SECURE is invalid ("${process.env.SMTP_SECURE}"); use true or false`);
 }
+// Dominios a los que el API nunca manda correo (también sus subdominios), separados por comas. En producción va recall.app:
+// es el dominio de los usuarios del seed y no es nuestro. Vacía en desarrollo: Mailpit recibe todos los correos
+const MAIL_BLOCKED_DOMAINS = (process.env.MAIL_BLOCKED_DOMAINS ?? "")
+  .split(",")
+  .map((domain) => domain.trim().toLowerCase().replace(/^@/, ""))
+  .filter(Boolean);
 
 // URL pública del API: se usa para armar los enlaces de los correos. Sin "/" al final
 const PORT = Number(process.env.PORT) || 3000;
@@ -175,6 +181,7 @@ export const env = {
   SMTP_USER: process.env.SMTP_USER ?? "",
   SMTP_PASS: process.env.SMTP_PASS ?? "",
   MAIL_FROM: process.env.MAIL_FROM || "Recall <no-reply@recall.local>",
+  MAIL_BLOCKED_DOMAINS,
   GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET,
   GOOGLE_CALLBACK_URL,
