@@ -522,12 +522,12 @@ Las pruebas usan **Vitest** y **Supertest**, viven en `tests/` (fuera de `src/`)
 
 | Tipo | Archivos | Qué cubren |
 | --- | --- | --- |
-| Unitarias | 9 | JWT (alterado, expirado, `alg: none`), bcrypt, tokens de un solo uso, matriz de permisos, esquemas zod, validación de archivos por contenido, `errorHandler` (Prisma, multer y 500 sin *stack*), clasificación 502/503/504 del servicio de terceros y que `info.version` de OpenAPI sea igual a la de `package.json` |
+| Unitarias | 10 | Configuración de producción (variables obligatorias sin mostrar valores, `TRUST_PROXY`), JWT (alterado, expirado, `alg: none`), bcrypt, tokens de un solo uso, matriz de permisos, esquemas zod, validación de archivos por contenido, `errorHandler` (Prisma, multer y 500 sin *stack*), clasificación 502/503/504 del servicio de terceros y que `info.version` de OpenAPI sea igual a la de `package.json` |
 | Integración (HTTP) | 5 | Registro, login y token expirado; 403 por rol y por dueño; CRUD de grabaciones, transcripciones y resúmenes con sus 400, 404 y 409; avatar y audio (público, privado, URL firmada, 413, 422); health checks y CORS |
 | Integración (tiempo real) | 1 | Servidor real en un puerto aleatorio con `socket.io-client`: rechazo `UNAUTHORIZED`, códigos de `recording:join` y eventos que llegan al dueño y al administrador, y no a otro usuario |
 | Humo | 1 | La base de pruebas y el flujo mínimo de registro y login |
 
-**Resultado:** 136 pruebas, 133 en verde y 3 (`/health/live` y `/health/ready`) que se omiten solas hasta que existan esas rutas. Cobertura de `src/`: **63.9 % de líneas**, 61.5 % de sentencias, 58.1 % de funciones y 45.6 % de ramas; los módulos de seguridad (tokens, contraseñas, permisos y esquemas) tienen 100 % de líneas. En el CI corren en el job **Pruebas y cobertura**, que deja la tabla de cobertura en el resumen del workflow y sube el reporte como artifact.
+**Resultado:** 151 pruebas en 17 archivos, todas en verde. Cobertura de `src/`: **64.7 % de líneas**, 62.5 % de sentencias, 59.0 % de funciones y 47.5 % de ramas; los módulos de seguridad (tokens, contraseñas, permisos y esquemas) tienen 100 % de líneas. En el CI corren en el job **Pruebas y cobertura**, que deja la tabla de cobertura en el resumen del workflow y sube el reporte como artifact.
 
 ## Roles y permisos
 
@@ -574,6 +574,8 @@ Todas las rutas usan el prefijo `/api/v1` (excepto `/health` y las vistas). Las 
 | Módulo | Método y ruta | Acceso | Respuestas |
 | --- | --- | --- | --- |
 | Health | `GET /health` | Público | 200 |
+| Health | `GET /health/live` | Público | 200 con la versión desplegada |
+| Health | `GET /health/ready` | Público | 200 si la base responde en 2 s; 503 si no |
 | Docs | `GET /docs` · `GET /docs/openapi.json` | Público | Swagger UI y la especificación OpenAPI 3 |
 | Auth | `POST /auth/register` | Público | 201 (rol USER); 400; 409 correo duplicado |
 | Auth | `POST /auth/login` | Público | 200 con `accessToken`; 400; 401 genérico |
@@ -829,7 +831,7 @@ Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni
 | Workflow | Qué revisa |
 | --- | --- |
 | `ci.yml` | ESLint; `prisma validate`, typecheck, build y `npm audit` informativo; un job **Pruebas y cobertura** con PostgreSQL de servicio (`npm run test:coverage`, reporte como artifact); con un PostgreSQL y un Mailpit de servicio y `STORAGE_DRIVER=local` aplica las migraciones, corre el seed dos veces (con sus archivos), arranca el API, corre la colección de Postman con newman (`--working-dir docs/postman-files`), revisa que las vistas muestren datos con una sesión real, valida la especificación OpenAPI con redocly y revisa que el log no tenga contraseñas ni tokens. |
-| `sonarqube.yml` | Análisis de SonarQube Cloud (bugs, code smells, duplicación y vulnerabilidades) con quality gate: si no pasa, el workflow falla. |
+| `sonarqube.yml` | Análisis de SonarQube Cloud (bugs, code smells, duplicación, vulnerabilidades y cobertura de las pruebas) con quality gate: si no pasa, el workflow falla. |
 | `docker.yml` | Construye la imagen del API; en push a `develop` o `main` la publica en GitHub Container Registry. |
 
 ## Consideraciones
