@@ -62,7 +62,7 @@
   <div class="meta">
     Emilio Daniel Guzmán Seda · Daniel Sebastián Macías Macías<br>
     Profesor: Francisco Javier Sevilla Medina<br>
-    <span style="font-family: Consolas, monospace">https://&lt;id&gt;.cloudfront.net</span>
+    <span style="font-family: Consolas, monospace">https://dh70cid773wxv.cloudfront.net</span>
   </div>
   <img src="../img/iteso-logo.png" alt="ITESO">
   <div class="footer"><span>ITESO · Diciembre de 2026</span><span>1</span></div>
@@ -98,7 +98,7 @@
   <span class="presenter">Emilio maneja · Sebastián narra AWS · 4 min</span>
   <p class="kicker">Demo en vivo desde producción</p>
   <h1>Demo</h1>
-  <p><span class="url">https://&lt;id&gt;.cloudfront.net</span></p>
+  <p><span class="url">https://dh70cid773wxv.cloudfront.net</span></p>
   <ol class="steps" style="margin-top: 26px">
     <li>Login como usuaria y como administrador; 403 en Usuarios</li>
     <li>Validación que falla (400) y alta de una grabación</li>
@@ -114,20 +114,7 @@
   <span class="presenter">Sebastián · 3 min</span>
   <p class="kicker">Arquitectura de producción</p>
   <h1>Cómo viaja una petición</h1>
-  <div class="arch">
-    <div class="box">Navegador<small>vistas y Socket.IO</small></div><span class="arrow">→</span>
-    <div class="box">CloudFront<small>HTTPS *.cloudfront.net</small></div><span class="arrow">→</span>
-    <div class="box">ALB<small>solo acepta a CloudFront</small></div><span class="arrow">→</span>
-    <div class="box">ECS Fargate<small>1 tarea · task role</small></div><span class="arrow">→</span>
-    <div class="box">RDS PostgreSQL 17<small>privada · usuario recall_app</small></div>
-  </div>
-  <div class="side">
-    <div class="box">S3<small>bucket privado · URLs firmadas</small></div>
-    <div class="box">Amazon Transcribe<small>lee el audio de S3</small></div>
-    <div class="box">Bedrock<small>Claude Haiku 4.5</small></div>
-    <div class="box">SSM Parameter Store<small>secretos de producción</small></div>
-  </div>
-  <p class="placeholder" style="margin-top: 22px">Diagrama preliminar hecho con las decisiones del plan (#67). Reemplazar por el diagrama final de la issue #58 cuando esté listo.</p>
+  <img src="../img/arquitectura-produccion.png" alt="Arquitectura de producción" style="width: 100%; max-height: 520px; object-fit: contain; margin-top: 4px">
   <div class="footer"><span>Recall · Entrega final</span><span>4</span></div>
 </section>
 
@@ -201,8 +188,8 @@
   <p class="kicker">Calidad</p>
   <h1>Pruebas automatizadas</h1>
   <div class="stats">
-    <div class="stat card"><div class="big">136</div><p>pruebas con Vitest y Supertest</p></div>
-    <div class="stat card"><div class="big">63.9 %</div><p>de líneas cubiertas</p></div>
+    <div class="stat card"><div class="big">170</div><p>pruebas con Vitest y Supertest</p></div>
+    <div class="stat card"><div class="big">66.7 %</div><p>de líneas cubiertas</p></div>
     <div class="stat card"><div class="big">100 %</div><p>en tokens, contraseñas, permisos y esquemas</p></div>
     <div class="stat card"><div class="big">173</div><p>peticiones en Postman, también contra producción</p></div>
   </div>
@@ -229,7 +216,10 @@
     <li><code>main</code> protegida: solo entra por PR aprobado y con todos los checks en verde.</li>
     <li>Recorrido real: un PR que cambia la versión de la API sin actualizar <code>package.json</code> → la prueba falla y GitHub bloquea el merge → corrección → merge → despliegue en ECS.</li>
   </ul>
-  <p class="placeholder" style="margin-top: 14px">Agregar las capturas del recorrido del pipeline (issue #64): check en rojo, merge bloqueado, corrección en verde y despliegue.</p>
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 8px">
+    <figure style="margin: 0"><img src="../img/evidencias-final/pipeline-pr-bloqueado.png" alt="PR bloqueado" style="width: 100%; height: 190px; object-fit: cover; object-position: top; border: 1px solid #d9e2ec; border-radius: 10px"><figcaption class="muted" style="font-size: 15px">La prueba de versión falla: merge bloqueado</figcaption></figure>
+    <figure style="margin: 0"><img src="../img/evidencias-final/pipeline-pr-corregido.png" alt="PR corregido" style="width: 100%; height: 190px; object-fit: cover; object-position: 0 38%; border: 1px solid #d9e2ec; border-radius: 10px"><figcaption class="muted" style="font-size: 15px">Con la corrección todos los checks pasan</figcaption></figure>
+  </div>
   <div class="footer"><span>Recall · Entrega final</span><span>9</span></div>
 </section>
 
