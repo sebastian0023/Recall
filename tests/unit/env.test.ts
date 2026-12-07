@@ -89,3 +89,14 @@ describe("config/env: TRUST_PROXY y APP_VERSION", () => {
         expect((await loadEnv({ APP_VERSION: "3f2c1a9" })).APP_VERSION).toBe("3f2c1a9");
     });
 });
+
+describe("config/env: MAIL_BLOCKED_DOMAINS", () => {
+    it("vacía: no bloquea ningún dominio", async () => {
+        expect((await loadEnv({ MAIL_BLOCKED_DOMAINS: "" })).MAIL_BLOCKED_DOMAINS).toEqual([]);
+    });
+
+    it("lista separada por comas: en minúsculas, sin espacios, sin @ inicial y sin elementos vacíos", async () => {
+        const env = await loadEnv({ MAIL_BLOCKED_DOMAINS: " Recall.App, @otro.test ,," });
+        expect(env.MAIL_BLOCKED_DOMAINS).toEqual(["recall.app", "otro.test"]);
+    });
+});

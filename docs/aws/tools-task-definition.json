@@ -51,6 +51,10 @@
           "value": "recall-audio-prod"
         },
         {
+          "name": "MAIL_BLOCKED_DOMAINS",
+          "value": "recall.app"
+        },
+        {
           "name": "GOOGLE_CALLBACK_URL",
           "value": "https://<CLOUDFRONT_DOMAIN>/google_confirm"
         }
@@ -95,6 +99,10 @@
         {
           "name": "GOOGLE_CLIENT_SECRET",
           "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/GOOGLE_CLIENT_SECRET"
+        },
+        {
+          "name": "SEED_PASSWORD",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/SEED_PASSWORD"
         }
       ],
       "logConfiguration": {

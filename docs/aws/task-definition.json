@@ -65,6 +65,10 @@
           "value": "recall-audio-prod"
         },
         {
+          "name": "MAIL_BLOCKED_DOMAINS",
+          "value": "recall.app"
+        },
+        {
           "name": "GOOGLE_CALLBACK_URL",
           "value": "https://<CLOUDFRONT_DOMAIN>/google_confirm"
         }

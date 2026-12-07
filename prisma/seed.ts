@@ -5,6 +5,7 @@ import { hashPassword } from "../src/lib/password.js";
 import { prisma } from "../src/lib/prisma.js";
 import type { Prisma } from "../src/generated/prisma/client.js";
 import { removeMany, save, storageDriver } from "../src/services/storage.service.js";
+import { resolveSeedPassword } from "./seed-password.js";
 
 const id = (d: string, n: number) => `${d.repeat(8)}-${d.repeat(4)}-4${d.repeat(3)}-8${d.repeat(3)}-${String(n).padStart(12, "0")}`;
 const USER = (n: number) => id("1", n);
@@ -12,9 +13,6 @@ const REC = (n: number) => id("2", n);
 const TRANS = (n: number) => id("3", n);
 const SUM = (n: number) => id("4", n);
 const FILE = (n: number) => id("5", n);
-
-// Contraseña de todos los usuarios del seed (documentada en el README). Solo para desarrollo
-const SEED_PASSWORD = "Recall2026!";
 
 const users: Prisma.UserCreateManyInput[] = [
     { id: USER(1), email: "sebastian@recall.app", name: "Sebastián Macías", role: "ADMIN" },
@@ -164,7 +162,8 @@ async function seedStoredFiles(): Promise<number> {
 }
 
 async function main() {
-    const passwordHash = await hashPassword(SEED_PASSWORD);
+    // Antes de borrar nada: en producción falla aquí si SEED_PASSWORD falta o es la de desarrollo
+    const passwordHash = await hashPassword(resolveSeedPassword());
     const previousKeys = (await prisma.fileAsset.findMany({ select: { key: true } })).map((file) => file.key);
     await prisma.$transaction([
         prisma.authToken.deleteMany(),

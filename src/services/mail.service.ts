@@ -21,9 +21,19 @@ const transporter = nodemailer.createTransport({
     socketTimeout: 10000,
 });
 
+// true si el destinatario es de un dominio de MAIL_BLOCKED_DOMAINS o de un subdominio suyo
+export function isBlockedRecipient(email: string, blocked: readonly string[] = env.MAIL_BLOCKED_DOMAINS): boolean {
+    const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+    return blocked.some((blockedDomain) => domain === blockedDomain || domain.endsWith(`.${blockedDomain}`));
+}
+
 // Nunca lanza: si el correo no sale, la petición responde igual. Regresa true si se envió.
 // El log lleva el tipo de correo y el usuario, jamás el enlace ni el token
 async function send(kind: string, to: MailRecipient, content: EmailContent, log: Logger): Promise<boolean> {
+    if (isBlockedRecipient(to.email)) {
+        log.info({ mail: kind, userId: to.id, reason: "blocked_domain" }, "Email not sent");
+        return false;
+    }
     try {
         const { subject, html, text } = renderEmail(content);
         await transporter.sendMail({ from: env.MAIL_FROM, to: to.email, subject, html, text });
