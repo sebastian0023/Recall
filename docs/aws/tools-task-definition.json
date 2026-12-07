@@ -1,0 +1,86 @@
+{
+  "family": "recall-tools",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "runtimePlatform": {
+    "cpuArchitecture": "ARM64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/recall-ecs-execution",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/recall-api-task",
+  "containerDefinitions": [
+    {
+      "name": "tools",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/recall-api:tools",
+      "essential": true,
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "LOG_LEVEL",
+          "value": "info"
+        },
+        {
+          "name": "APP_URL",
+          "value": "https://<CLOUDFRONT_DOMAIN>"
+        },
+        {
+          "name": "CORS_ORIGINS",
+          "value": "https://<CLOUDFRONT_DOMAIN>"
+        },
+        {
+          "name": "TRUST_PROXY",
+          "value": "2"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "us-east-1"
+        },
+        {
+          "name": "STORAGE_DRIVER",
+          "value": "s3"
+        },
+        {
+          "name": "S3_BUCKET",
+          "value": "recall-audio-prod"
+        },
+        {
+          "name": "SMTP_HOST",
+          "value": "smtp.gmail.com"
+        },
+        {
+          "name": "SMTP_PORT",
+          "value": "465"
+        },
+        {
+          "name": "SMTP_SECURE",
+          "value": "true"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "DATABASE_URL",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/DATABASE_URL"
+        },
+        {
+          "name": "JWT_SECRET",
+          "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/recall/prod/JWT_SECRET"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/recall-tools",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "tools"
+        }
+      }
+    }
+  ]
+}
