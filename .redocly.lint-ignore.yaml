@@ -1,9 +1,13 @@
 # This file instructs Redocly's linter to ignore the rules contained for specific parts of your API.
 # See https://redocly.com/docs/cli/ for more information.
 #
-# Advertencias que no aplican: el login con Google solo redirige (302, sin 2xx ni 4xx) y /health no tiene un error 4xx
-# que documentar. Si se agrega otra ruta de este tipo, se regenera con: npx @redocly/cli lint openapi.json --generate-ignore-file
+# Advertencias que no aplican: el login con Google solo redirige (302, sin 2xx ni 4xx), /health, /health/live y
+# /health/ready no tienen un error 4xx que documentar, y el primer servidor es APP_URL, que en desarrollo y en el CI
+# es localhost (en producción es la URL de CloudFront).
+# Si se agrega otra ruta de este tipo, se regenera con: npx @redocly/cli lint openapi.json --generate-ignore-file
 openapi.json:
+  no-server-example.com:
+    - '#/servers/0/url'
   operation-2xx-response:
     - '#/paths/~1auth~1google/get/responses'
     - '#/paths/~1google_confirm/get/responses'
@@ -11,3 +15,5 @@ openapi.json:
     - '#/paths/~1auth~1google/get/responses'
     - '#/paths/~1google_confirm/get/responses'
     - '#/paths/~1health/get/responses'
+    - '#/paths/~1health~1live/get/responses'
+    - '#/paths/~1health~1ready/get/responses'

@@ -8,6 +8,14 @@ function required(name: string): string {
 
 const NODE_ENV = process.env.NODE_ENV ?? "development";
 
+// En producción los valores por defecto (localhost, Mailpit, sin bucket) no sirven: si falta alguna de estas, el API no arranca.
+// El mensaje nombra las variables que faltan, nunca su valor
+const PRODUCTION_REQUIRED = ["DATABASE_URL", "JWT_SECRET", "APP_URL", "CORS_ORIGINS", "S3_BUCKET", "SMTP_HOST"];
+if (NODE_ENV === "production") {
+  const missing = PRODUCTION_REQUIRED.filter((name) => !process.env[name]?.trim());
+  if (missing.length) throw new Error(`Missing environment variables required in production: ${missing.join(", ")}`);
+}
+
 // Secreto con el que se firman los JWT (HS256). Debe ser largo y no estar en el repositorio
 const EXAMPLE_JWT_SECRET = "dev-only-secret-change-me-before-deploying-0123456789";
 const JWT_SECRET = required("JWT_SECRET");
@@ -66,6 +74,24 @@ try {
 } catch {
   throw new Error(`APP_URL is not a valid URL ("${APP_URL}")`);
 }
+if (NODE_ENV === "production" && !APP_URL.startsWith("https://")) {
+  throw new Error("APP_URL must start with https:// when NODE_ENV=production");
+}
+
+// Cuántos proxies hay delante del API (2 en producción: CloudFront → ALB). Con eso req.ip es la IP del cliente.
+// Vacío o false: ninguno (desarrollo). Se pide un número y no "true" para no creerle un X-Forwarded-For inventado
+function trustProxy(): number | false {
+  const raw = (process.env.TRUST_PROXY ?? "").trim().toLowerCase();
+  if (raw === "" || raw === "false" || raw === "0") return false;
+  if (/^\d+$/.test(raw) && Number(raw) <= 10) return Number(raw);
+  throw new Error(
+    `TRUST_PROXY is invalid ("${process.env.TRUST_PROXY}"); use the number of proxies in front of the API (2 behind CloudFront and an ALB) or leave it empty`,
+  );
+}
+const TRUST_PROXY = trustProxy();
+
+// Versión desplegada (el pipeline pone el SHA del commit); la devuelve GET /health/live
+const APP_VERSION = process.env.APP_VERSION?.trim() || "dev";
 
 // Nivel mínimo que se escribe en el log (de más a menos grave): fatal, error, warn, info, debug, trace o silent
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
@@ -141,6 +167,8 @@ export const env = {
   VERIFY_TOKEN_TTL,
   RESET_TOKEN_TTL,
   APP_URL,
+  TRUST_PROXY,
+  APP_VERSION,
   SMTP_HOST: process.env.SMTP_HOST || "localhost",
   SMTP_PORT,
   SMTP_SECURE: SMTP_SECURE_RAW === "true",

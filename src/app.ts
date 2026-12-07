@@ -8,11 +8,15 @@ import { hbsEngine } from "./lib/handlebars.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFound } from "./middlewares/notFound.js";
 import { requestLogger } from "./middlewares/requestLogger.js";
+import healthRoutes from "./routes/health.routes.js";
 import routes from "./routes/index.js";
 import storageRoutes from "./routes/storage.routes.js";
 import viewRoutes from "./routes/view.routes.js";
 
 const app = express();
+
+// Proxies de confianza delante del API (TRUST_PROXY): con CloudFront → ALB, req.ip es la IP real del cliente
+app.set("trust proxy", env.TRUST_PROXY);
 
 const root = path.join(import.meta.dirname, "..");
 
@@ -27,36 +31,8 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(path.join(root, "public")));
 
-/**
- * @openapi
- * /health:
- *   servers:
- *     - url: /
- *       description: Raíz del servidor (esta ruta está fuera de /api/v1)
- *   get:
- *     tags: [Health]
- *     operationId: getHealth
- *     summary: Revisa que el servidor esté arriba
- *     description: Ruta pública. No consulta la base de datos; la usa el CI para saber cuándo arrancó el API.
- *     security: []
- *     responses:
- *       200:
- *         description: El servidor responde
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               required: [status]
- *               properties:
- *                 status:
- *                   type: string
- *                   enum: [ok]
- *             example:
- *               status: ok
- */
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
+// /health (CI), /health/live (proceso vivo) y /health/ready (base de datos; health check del balanceador)
+app.use("/health", healthRoutes);
 
 // Documentación interactiva (Swagger UI) y especificación OpenAPI, públicas
 app.use("/docs", docsRouter);
