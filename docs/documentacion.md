@@ -657,7 +657,7 @@ Sin sesión, las vistas protegidas redirigen a `/login`. La barra muestra la fot
 
 `docs/api.postman_collection.json` tiene **173 peticiones** en 13 carpetas: Health, Auth, Verificación de correo, Recuperar contraseña, Users, Recordings, Servicio de terceros, Transcriptions, Summaries, Correo del proyecto (resumen listo), Permisos, Archivos y Errores generales. La URL base está en la variable `{{baseUrl}}`, y los tokens de admin y de usuario se guardan solos al correr la carpeta Auth.
 
-La carpeta **Archivos** (32 peticiones) sube, reemplaza, consulta, descarga y borra el audio y el avatar, y prueba 413, 422 (tipo no permitido y `.exe` renombrado), 400, 401 y 403; sus archivos de prueba están en `docs/postman-files/` y newman corre con `--working-dir docs/postman-files`. La carpeta **Servicio de terceros** prueba `process`, `summarize` y la subida directa a S3; sin AWS (como en el CI) acepta 503 `EXTERNAL_SERVICE_UNAVAILABLE`.
+Contra producción corre con el entorno `docs/postman/production.postman_environment.json`: 139 peticiones y 0 fallas (evidencia 32). La carpeta **Archivos** (32 peticiones) sube, reemplaza, consulta, descarga y borra el audio y el avatar, y prueba 413, 422 (tipo no permitido y `.exe` renombrado), 400, 401 y 403; sus archivos de prueba están en `docs/postman-files/` y newman corre con `--working-dir docs/postman-files`. La carpeta **Servicio de terceros** prueba `process`, `summarize` y la subida directa a S3; sin AWS (como en el CI) acepta 503 `EXTERNAL_SERVICE_UNAVAILABLE`.
 
 Las tres carpetas de correo (34 peticiones) **necesitan Mailpit** (`docker compose up -d`): el token solo viaja en el correo, así que la colección lo lee de la API de Mailpit (variable `{{mailpitUrl}}`). Registran un usuario nuevo, leen su correo, usan el enlace y comprueban los casos de error: token inexistente, token ya usado, enlace anterior invalidado por un reenvío, `forgot-password` con un correo inexistente (el mismo 200 genérico), contraseña débil, la contraseña anterior que deja de servir y la acción sin verificar (403 `EMAIL_NOT_VERIFIED`, con la usuaria del seed). El usuario que crean se borra al final. El token expirado no se automatiza: se prueba a mano con `VERIFY_TOKEN_TTL=5s`.
 
@@ -828,7 +828,7 @@ Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni
 
 ### Entrega final: producción y recorrido del pipeline
 
-Las evidencias 23 a 28 se tomaron el 6 de diciembre de 2026 contra la URL pública y en GitHub.
+Las evidencias 23 a 32 se tomaron el 6 y el 7 de diciembre de 2026 contra la URL pública y en GitHub. Las de producción de antes del merge del PR #81 muestran la versión `1.0.0` y el SHA `e178830`; las de después, `1.0.1` y `2dcfc2d`.
 
 #### El API en producción
 
@@ -855,6 +855,34 @@ Para probar la protección de `main` se abrió el PR #81, que cambia la versión
 ![PR corregido](img/evidencias-final/pipeline-pr-corregido.png)
 
 <p class="caption">Evidencia 27 · Después de <code>npm version patch --no-git-tag-version</code> (<code>package.json</code> también en <code>1.0.1</code>) todos los checks pasan; solo falta la aprobación del otro integrante</p>
+
+#### Merge y despliegue continuo
+
+Con la aprobación del otro integrante, el PR #81 se integró en `main` y el workflow corrió completo, incluido el despliegue.
+
+![Despliegue en Actions](img/evidencias-final/actions-despliegue.png)
+
+<p class="caption">Evidencia 28 · La corrida de CI del merge del #81 en <code>main</code> (<code>2dcfc2d</code>): los 4 jobs de verificación y <b>Despliegue a producción (ECS)</b> en verde, con la URL pública</p>
+
+<div class="pair"><img class="evidence" src="img/evidencias-final/produccion-docs-version.png" alt="/docs con la versión 1.0.1"><img class="evidence" src="img/evidencias-final/produccion-health-live.png" alt="/health/live con el SHA nuevo"></div>
+
+<p class="caption">Evidencia 29 · En producción, <code>/docs</code> ya muestra <code>Recall API 1.0.1</code> y <code>/health/live</code> devuelve <code>2dcfc2d</code>, el SHA del merge</p>
+
+#### Protección de `main`
+
+<div class="pair"><img class="evidence" src="img/evidencias-final/proteccion-main.png" alt="Regla de protección de main"><img class="evidence" src="img/evidencias-final/proteccion-main-2.png" alt="Checks obligatorios de la regla"></div>
+
+<p class="caption">Evidencia 30 · La regla de <code>main</code>: PR obligatorio con 1 aprobación, la rama al día y los 5 checks requeridos</p>
+
+![Push directo rechazado](img/evidencias-final/push-rechazado.png)
+
+<p class="caption">Evidencia 31 · Un <code>git push</code> directo a <code>main</code> se rechaza: <code>GH006: Protected branch update failed</code></p>
+
+#### Colección de Postman contra producción
+
+<img class="evidence" src="img/evidencias-final/prueba-newman-produccion.png" alt="Colección contra producción" style="max-height: 720px; width: auto">
+
+<p class="caption">Evidencia 32 · La colección con el entorno de producción: 139 peticiones y 247 aserciones, <b>0 fallas</b>, con Bedrock y S3 reales y los errores 400, 401, 403, 404, 409, 413 y 422. Las carpetas de correo se saltan porque en producción no hay Mailpit; la colección borra lo que crea</p>
 
 ## Requisitos del curso
 

@@ -68,7 +68,7 @@ flowchart LR
 - **CI/CD** con GitHub Actions: ESLint, build, pruebas con cobertura, migraciones + seed + colección, SonarQube con Quality Gate y **despliegue continuo a AWS** al integrar en `main`.
 - **Producción en AWS:** ECS Fargate detrás de un ALB y CloudFront (HTTPS), RDS PostgreSQL privada, S3, secretos en SSM y logs en CloudWatch. Ver [Producción](#producción) y [Despliegue en AWS](#despliegue-en-aws).
 
-El documento del proyecto (versión 5) está en la raíz: [documentacion.pdf](documentacion.pdf). Su fuente editable es [docs/documentacion.md](docs/documentacion.md): para regenerar el PDF, abre el archivo en VS Code con la extensión **Markdown PDF** (`yzane.markdown-pdf`, recomendada en `.vscode/extensions.json`), haz clic derecho → *Markdown PDF: Export (pdf)* y reemplaza `documentacion.pdf` en la raíz con el resultado. El encabezado y el pie de página ya están configurados en `.vscode/settings.json`.
+El documento del proyecto (versión 6, la final) está en la raíz: [documentacion.pdf](documentacion.pdf). Su fuente editable es [docs/documentacion.md](docs/documentacion.md): para regenerar el PDF, abre el archivo en VS Code con la extensión **Markdown PDF** (`yzane.markdown-pdf`, recomendada en `.vscode/extensions.json`), haz clic derecho → *Markdown PDF: Export (pdf)* y reemplaza `documentacion.pdf` en la raíz con el resultado. El encabezado y el pie de página ya están configurados en `.vscode/settings.json`.
 
 ## Stack
 
@@ -935,7 +935,7 @@ recall-api/
 ├── Dockerfile
 ├── eslint.config.js
 ├── sonar-project.properties
-├── documentacion.pdf         # documento del proyecto (versión 3)
+├── documentacion.pdf         # documento del proyecto (versión 6, final)
 ├── prisma.config.ts
 ├── .env.example
 └── package.json
