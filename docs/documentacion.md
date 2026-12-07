@@ -28,37 +28,35 @@
   <br>
   <img src="img/iteso-logo.png" alt="ITESO" width="150">
   <br><br><br><br>
-  <p style="font-size: 14pt">Entrega 4: servicio de terceros, archivos y tiempo real (documento v5)</p>
+  <p style="font-size: 14pt">Entrega final: producción en AWS, CI/CD y pruebas (documento v6)</p>
   <br>
   <p>Presentan</p>
   <p>Emilio Daniel Guzmán Seda</p>
   <p>Daniel Sebastián Macías Macías</p>
   <p>Profesor: Francisco Javier Sevilla Medina</p>
   <br>
-  <p>Fecha: domingo 29 de noviembre de 2026</p>
+  <p>Fecha: domingo 6 de diciembre de 2026</p>
 </div>
 
 <div class="page-break"></div>
 
 # Proyecto Integrador — Recall
 
-**Documento del proyecto · versión 5** · Entrega 4: servicio de terceros, archivos y tiempo real · 29 de noviembre de 2026
+**Documento del proyecto · versión 6 (final)** · Entrega final: producción en AWS, CI/CD y pruebas · 6 de diciembre de 2026
 
 Recall es el REST API de una plataforma web que recibe audio de reuniones, clases y entrevistas, lo transcribe y genera resúmenes con IA, sin depender de un dispositivo dedicado. El MVP se mantiene lo más simple posible: un solo API en TypeScript con Express, PostgreSQL en Docker, autenticación propia con JWT, login opcional con Google, correos con nodemailer, logs con pino, documentación interactiva con Swagger, servicios de AWS (S3, Transcribe y Claude en Bedrock) y tiempo real con Socket.IO.
 
-## Cambios respecto a la versión 4
+## Cambios respecto a la versión 5
 
-| Tema | Versión 4 | Versión 5 (esta entrega) |
+| Tema | Versión 5 | Versión 6 (entrega final) |
 | --- | --- | --- |
-| Servicio de terceros | Planeado | Amazon Transcribe (transcripción con hablantes) y Claude Haiku 4.5 en Amazon Bedrock (resúmenes), en un solo módulo con tiempo límite, reintentos y errores 502/503/504 propios |
-| Almacenamiento | Solo la llave `s3Key` | `storage.service` con dos drivers: Amazon S3 (bucket privado) y disco local para desarrollo y CI. Las descargas usan URLs firmadas que vencen |
-| Archivos | No había | Tabla `FileAsset`; subida multipart del audio y de la foto de perfil con validación por contenido; audio privado, avatar público; borrado del archivo y de sus metadatos |
-| Tiempo real | No había | Socket.IO en el mismo puerto, autenticado con el mismo token o la cookie; eventos `recording:status`, `summary:created` y `recording:file`; rooms por usuario, grabación y administradores |
-| Vistas | La página se recargaba cada 10 s mientras se transcribía | El detalle se actualiza en vivo; reproductor de audio y avatar en el encabezado |
-| Base de datos | 5 tablas, 6 migraciones | 6 tablas (se agrega `FileAsset`), 7 migraciones; `Recording.s3Key` pasa a opcional |
-| Seed | Sin archivos | Dos avatares y un audio corto con voz en español, subidos con el mismo servicio de almacenamiento |
-| Colección de Postman | 129 peticiones | 173 peticiones: carpetas Archivos y Servicio de terceros. Se agrega `npm run socket:demo` para probar el tiempo real |
-| CI | Sin archivos | Corre con `STORAGE_DRIVER=local`, así la carpeta Archivos pasa sin credenciales de AWS |
+| Despliegue | Solo en local | En producción en AWS: CloudFront (HTTPS) → ALB → ECS Fargate, con RDS PostgreSQL privada, S3, secretos en SSM Parameter Store y logs en CloudWatch. URL pública: <https://dh70cid773wxv.cloudfront.net> |
+| CI/CD | Lint, build, colección y SonarQube | Más el job **Pruebas y cobertura** y el job **Despliegue a producción (ECS)** con OIDC (sin llaves de AWS en GitHub). `main` protegida: solo entra por PR aprobado y con los checks en verde |
+| Pruebas | Solo la colección de Postman | 170 pruebas automatizadas con Vitest y Supertest (unitarias, integración HTTP y Socket.IO), 66.7 % de líneas cubiertas |
+| Health checks | `/health` | `/health/live` (versión desplegada) y `/health/ready` (base de datos, health check del balanceador) |
+| Configuración | `.env` | En producción no hay `.env`: valores en la task definition, secretos en SSM; el API no arranca si falta una variable obligatoria |
+| Seed | Contraseña `Recall2026!` | En producción usa su propia contraseña (`SEED_PASSWORD`) y no manda correos al dominio del seed |
+| Colección de Postman | Solo local | Entornos local y de producción; en producción se saltan las peticiones que leen correos de Mailpit |
 
 ## Datos generales
 
@@ -66,7 +64,8 @@ Recall es el REST API de una plataforma web que recibe audio de reuniones, clase
 | --- | --- |
 | Nombre del proyecto | Recall |
 | Tipo | REST API con TypeScript y Express, con vistas en Handlebars |
-| Repositorio | github.com/sebastian0023/Recall (privado) |
+| Repositorio | github.com/sebastian0023/Recall (público) |
+| URL de producción | <https://dh70cid773wxv.cloudfront.net> (vistas en `/login`, API en `/api/v1`, documentación en `/docs`) |
 | Acceso del profesor | fsevilla@gmail.com como colaborador |
 | Materia | Tecnologías de desarrollo en el servidor · ITESO |
 
@@ -74,8 +73,8 @@ Recall es el REST API de una plataforma web que recibe audio de reuniones, clase
 
 | Nombre | Responsabilidades |
 | --- | --- |
-| Daniel Sebastián Macías Macías | Conexión a la BD, modelos y migraciones, CRUD con Prisma, validaciones con zod, manejo de errores, autenticación con JWT y bcrypt, login con Google. En la entrega 3: logging con pino, Swagger, servicio de correo, tokens de un solo uso, verificación, recuperación de contraseña y el correo «Tu resumen está listo». En la entrega 4: primera integración de S3, Amazon Transcribe y Claude en Bedrock, planeación de los issues y revisión de los PR |
-| Emilio Daniel Guzmán Seda | Seed, vistas con Handlebars (incluido el registro), roles y permisos, colección de Postman y casos de seguridad, CI/CD (ESLint, SonarQube, Docker) y documento. En la entrega 3: pruebas de los flujos de correo y de los logs, corrección de `/docs` en Windows, revisión de `.env.example` y documento v4. En la entrega 4 (issues #31 a #39): módulo del servicio de terceros, almacenamiento S3/local, modelo `FileAsset`, subida, descarga y borrado de archivos, Socket.IO con eventos y rooms, seed con archivos, colección, `socket:demo` y documento v5 |
+| Daniel Sebastián Macías Macías | Conexión a la BD, modelos y migraciones, CRUD con Prisma, validaciones con zod, manejo de errores, autenticación con JWT y bcrypt, login con Google. En la entrega 3: logging con pino, Swagger, servicio de correo, tokens de un solo uso, verificación, recuperación de contraseña y el correo «Tu resumen está listo». En la entrega 4: primera integración de S3, Amazon Transcribe y Claude en Bedrock, planeación de los issues y revisión de los PR. En la entrega final (issues #52 a #58): preparación para producción, infraestructura en AWS (RDS, ECS, ALB, CloudFront, S3 y SSM), despliegue continuo con OIDC, protección de `main` y documentación de producción |
+| Emilio Daniel Guzmán Seda | Seed, vistas con Handlebars (incluido el registro), roles y permisos, colección de Postman y casos de seguridad, CI/CD (ESLint, SonarQube, Docker) y documento. En la entrega 3: pruebas de los flujos de correo y de los logs, corrección de `/docs` en Windows, revisión de `.env.example` y documento v4. En la entrega 4 (issues #31 a #39): módulo del servicio de terceros, almacenamiento S3/local, modelo `FileAsset`, subida, descarga y borrado de archivos, Socket.IO con eventos y rooms, seed con archivos, colección, `socket:demo` y documento v5. En la entrega final (issues #59 a #66): pruebas automatizadas con Vitest y Supertest, job de pruebas y cobertura en el CI, entornos de Postman para producción, recorrido del pipeline, documento final y presentación |
 
 Ambos integrantes trabajan en ramas por funcionalidad que llegan a `main` mediante Pull Request.
 
@@ -99,13 +98,13 @@ Recall permite subir un archivo de audio. El API lo guarda en Amazon S3, lo tran
 - Avisos en tiempo real del estado de la grabación y de los resúmenes nuevos.
 - Consulta y edición de transcripciones y resúmenes, desde el API y desde vistas web.
 
-### Esta entrega (servicio de terceros, archivos y tiempo real)
+### Esta entrega (producción, CI/CD y pruebas)
 
-- **Servicio de terceros:** Amazon Transcribe y Claude en Amazon Bedrock, llamados desde un solo módulo (`src/services/external.ts` y un cliente por servicio) con tiempo límite, reintentos acotados y errores propios: 502 `EXTERNAL_SERVICE_ERROR`, 503 `EXTERNAL_SERVICE_UNAVAILABLE` y 504 `EXTERNAL_SERVICE_TIMEOUT`.
-- **Almacenamiento:** `src/services/storage.service.ts`, el único lugar que habla con S3, con un driver local para desarrollo y CI. Bucket privado, usuario de IAM con la política mínima y URLs firmadas que vencen.
-- **Archivos:** metadatos en la tabla `FileAsset`; subida multipart del audio (25 MB) y del avatar (2 MB) validada por el contenido; audio privado y avatar público; descarga y borrado.
-- **Tiempo real:** Socket.IO en el mismo puerto, autenticado con el mismo token; eventos de estado, de resúmenes y de archivos a las rooms del dueño, de la grabación y de los administradores; `recording:join` con permisos.
-- **Seed, colección y demo:** archivos de ejemplo en el seed, carpetas nuevas en la colección y `npm run socket:demo` para ver los eventos desde la terminal.
+- **Producción en AWS:** el API corre en ECS Fargate detrás de un ALB y de CloudFront (HTTPS sin dominio propio), con RDS PostgreSQL privada, S3, secretos en SSM Parameter Store y logs en CloudWatch. El cliente son las vistas web que sirve el mismo API.
+- **Despliegue continuo:** al integrar en `main`, el job `deploy` construye la imagen, aplica las migraciones con una tarea de ECS, actualiza el servicio y comprueba la versión en la URL pública. GitHub entra a AWS por OIDC, sin llaves guardadas.
+- **Protección de `main`:** solo se integra por PR aprobado y con los checks en verde, entre ellos **Pruebas y cobertura**.
+- **Pruebas automatizadas:** 170 pruebas con Vitest y Supertest; 66.7 % de líneas cubiertas.
+- **Verificación contra producción:** la colección de Postman con un entorno de producción y el recorrido completo del pipeline documentado.
 
 ### Fuera del alcance
 
@@ -114,7 +113,8 @@ Recall permite subir un archivo de audio. El API lo guarda en Amazon S3, lo tran
 - Subida resumible o por partes de archivos grandes: el máximo de 25 MB cubre una reunión de más de 20 minutos en mp3.
 - Colas para enviar correos en segundo plano y reintentos automáticos.
 - Enviar los logs a un servicio externo o guardarlos en archivos: por ahora salen por la salida estándar.
-- Despliegue en la nube: el proyecto corre en local (la imagen Docker queda lista para un despliegue futuro).
+- Varias instancias del API: corre una sola tarea, porque Socket.IO no comparte las rooms entre instancias sin un adaptador y el sondeo de Transcribe se duplicaría.
+- Dominio propio: se usa el dominio de CloudFront (`*.cloudfront.net`).
 
 ## Proyectos similares y referencias
 
@@ -231,6 +231,25 @@ El API corre en la máquina del desarrollador y se conecta a PostgreSQL en Docke
 2. `POST /recordings/:id/process` lanza un trabajo de Amazon Transcribe sobre el audio en S3, cambia el estado a `PROCESSING` y emite `recording:status`.
 3. Un sondeo en segundo plano consulta el trabajo cada 15 segundos. Cuando termina, guarda la transcripción con sus segmentos por hablante, cambia el estado a `DONE` (o `FAILED`) y emite `recording:status`. Si el servidor se reinicia, retoma los trabajos pendientes.
 4. `POST /recordings/:id/summarize` manda la transcripción a Claude en Bedrock con la plantilla elegida, guarda el resumen, emite `summary:created` y avisa al dueño por correo.
+
+## Producción en AWS
+
+![Arquitectura de producción](img/arquitectura-produccion.png)
+
+<p class="caption">Arquitectura de producción · cada capa solo acepta tráfico de la anterior</p>
+
+| Pieza | Qué es | Por qué |
+| --- | --- | --- |
+| CloudFront | Distribución con el certificado de `*.cloudfront.net`, sin caché, que reenvía encabezados, cookies, query y WebSockets; espera al origen 60 s | HTTPS sin dominio propio: ACM no emite certificados para el dominio del ALB |
+| Application Load Balancer | Listener HTTP:80 que solo acepta tráfico de CloudFront (security group con su *prefix list*); health check `/health/ready` | Reparte hacia las tareas y saca de servicio a una tarea enferma |
+| ECS Fargate | Servicio `recall-api` con 1 tarea ARM64 (0.25 vCPU, 512 MB) y *circuit breaker* con rollback | Sin servidores que administrar; una sola tarea porque Socket.IO no tiene adaptador para varias instancias |
+| RDS PostgreSQL 17 | `db.t4g.micro` privada (sin IP pública), cifrada, con TLS verificado; el API usa `recall_app`, dueño solo de su base | El usuario maestro no se usa en el API |
+| S3 | Bucket `recall-audio-prod` privado y cifrado, con CORS solo para la URL pública | El audio solo sale con URLs firmadas de minutos |
+| SSM Parameter Store | `/recall/prod/*`: `DATABASE_URL`, `JWT_SECRET`, SMTP, Google y `SEED_PASSWORD` | Secretos fuera del repositorio y distintos a los de desarrollo |
+| IAM | *Task role* con permisos solo sobre el bucket, Transcribe y el modelo de Bedrock; rol de despliegue que solo asume el environment `production` de GitHub | Ninguna llave de AWS en producción ni en GitHub |
+| CloudWatch Logs | `/ecs/recall-api` y `/ecs/recall-tools`, en JSON de pino | El mismo `requestId` de la respuesta sirve para buscar la petición |
+
+El detalle de cada recurso, la tabla de variables por entorno, cómo se armó y la configuración para un cliente nuevo están en la sección **Producción** del README. Costo aproximado: US$1.5 al día encendido (Fargate, RDS, ALB e IP públicas); se apaga después de que se publiquen las calificaciones.
 
 ## Base de datos
 
@@ -527,7 +546,7 @@ Las pruebas usan **Vitest** y **Supertest**, viven en `tests/` (fuera de `src/`)
 | Integración (tiempo real) | 1 | Servidor real en un puerto aleatorio con `socket.io-client`: rechazo `UNAUTHORIZED`, códigos de `recording:join` y eventos que llegan al dueño y al administrador, y no a otro usuario |
 | Humo | 1 | La base de pruebas y el flujo mínimo de registro y login |
 
-**Resultado:** 170 pruebas en 19 archivos, todas en verde. Cobertura de `src/`: **65.3 % de líneas**, 63.1 % de sentencias, 60.1 % de funciones y 49.1 % de ramas; los módulos de seguridad (tokens, contraseñas, permisos y esquemas) tienen 100 % de líneas. En el CI corren en el job **Pruebas y cobertura**, que deja la tabla de cobertura en el resumen del workflow y sube el reporte como artifact.
+**Resultado** (CI de `main`, 6 de diciembre): 170 pruebas en 19 archivos, todas en verde. Cobertura de `src/`: **66.7 % de líneas**, 64.4 % de sentencias, 61.7 % de funciones y 49.2 % de ramas; los módulos de seguridad (tokens, contraseñas, permisos y esquemas) tienen 100 % de líneas. En el CI corren en el job **Pruebas y cobertura**, que deja la tabla de cobertura en el resumen del workflow y sube el reporte como artifact.
 
 ## Roles y permisos
 
@@ -807,6 +826,36 @@ Las evidencias 18 a 22 se corrieron el 29 de noviembre de 2026 con `npm run buil
 
 Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni token de un solo uso (la misma revisión que hace el CI), y las firmas de las URLs firmadas salen como `[Redacted]`.
 
+### Entrega final: producción y recorrido del pipeline
+
+Las evidencias 23 a 28 se tomaron el 6 de diciembre de 2026 contra la URL pública y en GitHub.
+
+#### El API en producción
+
+<div class="pair"><img class="evidence" src="img/evidencias-final/prod-health-ready.png" alt="/health/ready en producción"><img class="evidence" src="img/evidencias-final/prod-health-live.png" alt="/health/live en producción"></div>
+
+<p class="caption">Evidencia 23 · <code>https://dh70cid773wxv.cloudfront.net/health/ready</code> responde <code>ok</code> (la base de datos responde) y <code>/health/live</code> devuelve la versión desplegada (SHA del commit de <code>main</code>)</p>
+
+![Swagger en producción](img/evidencias-final/prod-swagger.png)
+
+<p class="caption">Evidencia 24 · <code>/docs</code> en producción, con el servidor apuntando a la URL pública</p>
+
+#### Recorrido del pipeline: un PR roto que GitHub no deja integrar
+
+Para probar la protección de `main` se abrió el PR #81, que cambia la versión de la documentación del API (`info.version`) a `1.0.1` **sin** cambiar `package.json`. La prueba de consistencia de las pruebas unitarias lo detecta.
+
+![Prueba roja en el job](img/evidencias-final/pipeline-prueba-roja-log.png)
+
+<p class="caption">Evidencia 25 · El job <b>Pruebas y cobertura</b> falla: <code>expected '1.0.1' to be '1.0.0'</code> en <code>tests/unit/openapi-version.test.ts</code>; los demás jobs pasan y el despliegue se salta</p>
+
+![PR bloqueado](img/evidencias-final/pipeline-pr-bloqueado.png)
+
+<p class="caption">Evidencia 26 · En el PR, los checks requeridos en rojo y <b>Merging is blocked</b>: GitHub no deja integrar</p>
+
+![PR corregido](img/evidencias-final/pipeline-pr-corregido.png)
+
+<p class="caption">Evidencia 27 · Después de <code>npm version patch --no-git-tag-version</code> (<code>package.json</code> también en <code>1.0.1</code>) todos los checks pasan; solo falta la aprobación del otro integrante</p>
+
 ## Requisitos del curso
 
 | Requisito | Cómo lo cubre Recall | Estado |
@@ -818,21 +867,26 @@ Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni
 | Autenticación y permisos | Registro y login propios con bcrypt y JWT; roles `USER` y `ADMIN` con matriz de permisos en el API y las vistas; correo verificado para subir audio. | Hecho |
 | Login con proveedor | Google con OAuth 2.0 / OpenID Connect: vincula por correo verificado o crea un `USER`. | Hecho |
 | Correos | nodemailer con Mailpit en desarrollo: verificación de correo, recuperación de contraseña y «Tu resumen está listo». | Hecho |
-| Archivos | Audio (privado) y foto de perfil (pública) con multer y validación por contenido, en S3 o en disco local; metadatos en `FileAsset`; descarga con URLs firmadas y borrado. | Hecho (esta entrega) |
-| Servicio de terceros | Amazon Transcribe (transcripción) y Claude Haiku 4.5 en Amazon Bedrock (resúmenes), en un solo módulo con tiempo límite y errores 502/503/504; además Google y S3. | Hecho (esta entrega) |
-| Tiempo real (websockets) | Socket.IO autenticado en el mismo puerto: estado de la grabación, resúmenes nuevos y cambios de audio a las rooms del dueño, de la grabación y de los administradores; la vista se actualiza sin recargar. | Hecho (esta entrega) |
+| Archivos | Audio (privado) y foto de perfil (pública) con multer y validación por contenido, en S3 o en disco local; metadatos en `FileAsset`; descarga con URLs firmadas y borrado. | Hecho |
+| Servicio de terceros | Amazon Transcribe (transcripción) y Claude Haiku 4.5 en Amazon Bedrock (resúmenes), en un solo módulo con tiempo límite y errores 502/503/504; además Google y S3. | Hecho |
+| Tiempo real (websockets) | Socket.IO autenticado en el mismo puerto: estado de la grabación, resúmenes nuevos y cambios de audio a las rooms del dueño, de la grabación y de los administradores; la vista se actualiza sin recargar. | Hecho |
+| Despliegue | AWS: CloudFront, ALB, ECS Fargate, RDS privada, S3 y SSM; URL pública con HTTPS. | Hecho (esta entrega) |
+| CI/CD | GitHub Actions: lint, build, pruebas con cobertura, colección, SonarQube y despliegue continuo con OIDC; `main` protegida. | Hecho (esta entrega) |
+| Pruebas | 170 pruebas automatizadas (unitarias, integración HTTP y Socket.IO), 66.7 % de líneas cubiertas. | Hecho (esta entrega) |
 
 ## Flujo de trabajo y CI/CD
 
 - Ramas por funcionalidad (por ejemplo `auth_jwt`, `dev_emi_three`) que llegan a `main` por Pull Request revisado por el otro integrante. Nadie trabaja directo en `main`.
-- El commit que se evalúa en cada entrega se etiqueta en `main`: `entrega-1`, `entrega-2`, `entrega-3` y `entrega-4`.
-- En la entrega 3, cada requisito tuvo su issue (#9 a #18) y su rama, integrada por PR a `main` con `Closes #n`. En la entrega 4, los issues #31 a #39 siguieron el mismo flujo, sobre la integración inicial de AWS (`feature/aws-s3-transcribe-bedrock`).
+- El commit que se evalúa en cada entrega se etiqueta en `main`: `entrega-1`, `entrega-2`, `entrega-3`, `entrega-4` y `entrega-final`.
+- `main` está protegida: solo entra por PR con la aprobación del otro integrante y con los checks requeridos en verde (lint, typecheck y build, **Pruebas y cobertura**, colección de Postman y SonarQube).
+- En la entrega 3, cada requisito tuvo su issue (#9 a #18) y su rama, integrada por PR a `main` con `Closes #n`. En la entrega 4, los issues #31 a #39 siguieron el mismo flujo, sobre la integración inicial de AWS (`feature/aws-s3-transcribe-bedrock`). En la entrega final, los issues #52 a #66.
 
 | Workflow | Qué revisa |
 | --- | --- |
 | `ci.yml` | ESLint; `prisma validate`, typecheck, build y `npm audit` informativo; un job **Pruebas y cobertura** con PostgreSQL de servicio (`npm run test:coverage`, reporte como artifact); con un PostgreSQL y un Mailpit de servicio y `STORAGE_DRIVER=local` aplica las migraciones, corre el seed dos veces (con sus archivos), arranca el API, corre la colección de Postman con newman (`--working-dir docs/postman-files`), revisa que las vistas muestren datos con una sesión real, valida la especificación OpenAPI con redocly y revisa que el log no tenga contraseñas ni tokens. |
 | `sonarqube.yml` | Análisis de SonarQube Cloud (bugs, code smells, duplicación, vulnerabilidades y cobertura de las pruebas) con quality gate: si no pasa, el workflow falla. |
-| `docker.yml` | Construye la imagen del API; en push a `develop` o `main` la publica en GitHub Container Registry. |
+| `ci.yml` → job `deploy` | Solo en push a `main` y después de que pasen los demás jobs: credenciales temporales de AWS por OIDC, imágenes del API y de tools a ECR, migraciones con una tarea de ECS, actualización del servicio y smoke test que compara `/health/live` con el SHA desplegado. Si la versión nueva no pasa el health check, ECS regresa a la anterior. |
+| `docker.yml` | Comprueba en cada PR que el Dockerfile construye (no publica: las imágenes que se despliegan las sube el job `deploy` a ECR). |
 
 ## Consideraciones
 
@@ -842,6 +896,7 @@ Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni
 - El usuario debe contar con el consentimiento de las personas grabadas.
 - Las contraseñas se guardan con bcrypt y `passwordHash` nunca sale en una respuesta. El login no revela qué correos existen.
 - `JWT_SECRET`, la contraseña del SMTP, las credenciales de Google y las de AWS solo viven en el `.env`, que está en `.gitignore`. El `.env.example` trae un `JWT_SECRET` de desarrollo que se rechaza en producción.
+- En producción no hay `.env` ni llaves de AWS: los secretos están en SSM Parameter Store, la tarea usa un *task role* y GitHub despliega por OIDC. El repositorio es público, así que la contraseña de los usuarios de prueba de producción se entrega aparte.
 - AWS: usuario de IAM propio del API con la política mínima (`docs/aws/iam-policy.json`), nunca las llaves de la cuenta principal; bucket privado con Block Public Access y cifrado; el audio solo se entrega con URLs firmadas de minutos.
 - Archivos: el nombre lo genera el servidor, el tipo se revisa por el contenido y el tamaño tiene un máximo. Los eventos en tiempo real solo llevan ids y van a las rooms del dueño, nunca a todos.
 - `npm run seed` vacía las tablas: se usa solo en desarrollo.
@@ -849,7 +904,8 @@ Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni
 
 ### Costos
 
-- Google OAuth y Mailpit no tienen costo; para producción bastaría el plan gratuito de un servicio SMTP.
+- Producción cuesta alrededor de US$1.5 al día encendida (Fargate, RDS, ALB e IP públicas). Se puede pausar (servicio en 0 tareas y RDS detenida) y se apaga después de las calificaciones.
+- Google OAuth y Mailpit no tienen costo; en producción el correo sale por Gmail SMTP.
 - S3, Transcribe y Bedrock cobran por uso. La capa gratuita de AWS cubre las pruebas del proyecto (Transcribe incluye 60 minutos al mes el primer año) y un resumen con Claude Haiku 4.5 cuesta fracciones de centavo. El máximo de 25 MB por audio acota el gasto por archivo, y el CI y el desarrollo usan el driver local para no gastar.
 - GitHub Actions y SonarQube Cloud son gratuitos para este uso.
 
@@ -857,5 +913,5 @@ Además, en el log de todas estas pruebas no aparece ninguna contraseña, JWT ni
 
 | Entrega | Pendientes |
 | --- | --- |
-| Entrega 4 | Hecha en esta versión: servicio de terceros, archivos y tiempo real. |
-| Entregas siguientes | Despliegue en la nube, paginación, límite de solicitudes en las subidas y en `forgot-password`, evento de presencia en tiempo real, borrar el JSON de Transcribe con una regla de ciclo de vida del bucket y un correo que avise que la contraseña cambió. |
+| Entrega final | Hecha en esta versión: producción en AWS, CI/CD con despliegue continuo y pruebas automatizadas. |
+| Después del curso | Varias instancias con el adaptador de Redis de Socket.IO y una cola para el sondeo de Transcribe; paginación; límite de solicitudes en las subidas y en `forgot-password`; borrar el JSON de Transcribe con una regla de ciclo de vida del bucket; y un dominio propio. |

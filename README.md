@@ -230,7 +230,7 @@ npm run test:coverage
 - **Una suite a la vez:** los archivos de prueba corren uno tras otro (`fileParallelism: false`) porque comparten la base de datos. [tests/helpers/db.ts](tests/helpers/db.ts) trae `resetDatabase()` para vaciar las tablas y `createUser()` para crear un usuario con su token.
 - **Cobertura:** `npm run test:coverage` mide `src/` (sin el cliente generado de Prisma ni los puntos de arranque `src/index.ts` y `src/server.ts`) y deja el reporte HTML en `coverage/index.html`.
 
-**Qué cubren** (170 pruebas en 19 archivos, todas en verde; 65.3 % de líneas, 63.1 % de sentencias, 60.1 % de funciones y 49.1 % de ramas):
+**Qué cubren** (170 pruebas en 19 archivos, todas en verde; en el CI de `main`: 66.7 % de líneas, 64.4 % de sentencias, 61.7 % de funciones y 49.2 % de ramas):
 
 | Archivo | Tipo | Qué prueba |
 | --- | --- | --- |
