@@ -5,7 +5,8 @@ on:
     branches: ["**"]
   pull_request:
     branches: [main, develop]
-  # Volver a desplegar a mano (Actions → CI → Run workflow). Solo despliega desde las ramas que permite el environment production
+  # Volver a desplegar a mano (Actions → CI → Run workflow). Después del workflow Destroy, esto recrea toda la
+  # infraestructura y despliega. Solo despliega desde las ramas que permite el environment production
   workflow_dispatch:
 
 permissions:
@@ -214,17 +215,105 @@ jobs:
         if: always()
         run: cat server.log || true
 
-  # Despliegue continuo a AWS (ECS Fargate). Corre después de que pasen todos los checks, solo en push a main (o a mano).
-  # Sin llaves de AWS en GitHub: el job pide credenciales temporales por OIDC al rol recall-github-deploy, que solo puede
-  # asumir el environment production de este repositorio (y el environment solo acepta la rama main)
-  deploy:
-    name: Despliegue a producción (ECS)
+  # Infraestructura de producción con Terraform (infra/production). Corre después de que pasen todos los checks, solo en
+  # push a main (o a mano). Si la infraestructura no existe (por ejemplo, después del workflow Destroy) la crea completa;
+  # si existe, aplica solo lo que cambió en infra/ (sin cambios, el apply no toca nada).
+  # Sin llaves de AWS en GitHub: credenciales temporales por OIDC del rol recall-terraform-apply, que solo puede asumir
+  # el environment production de este repositorio (y el environment solo acepta la rama main)
+  infra:
+    name: Infraestructura (Terraform)
     needs: [lint, build, test, database]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: terraform-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      app_url: ${{ steps.outputs.outputs.app_url }}
+      cluster: ${{ steps.outputs.outputs.cluster }}
+      service: ${{ steps.outputs.outputs.service }}
+    defaults:
+      run:
+        shell: bash # con pipefail: un plan que falla no se esconde detrás de tee
+        working-directory: infra/production
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      # Los valores que Terraform no puede generar. Van a parámetros de SSM de solo escritura: no quedan en el state
+      TF_VAR_smtp_host: ${{ secrets.SMTP_HOST }}
+      TF_VAR_smtp_port: ${{ secrets.SMTP_PORT }}
+      TF_VAR_smtp_secure: ${{ secrets.SMTP_SECURE }}
+      TF_VAR_smtp_user: ${{ secrets.SMTP_USER }}
+      TF_VAR_smtp_pass: ${{ secrets.SMTP_PASS }}
+      TF_VAR_mail_from: ${{ secrets.MAIL_FROM }}
+      TF_VAR_google_client_id: ${{ secrets.GOOGLE_CLIENT_ID }}
+      TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      # Subirla en Settings → Variables después de cambiar uno de esos secrets: es lo que hace que se vuelvan a escribir
+      TF_VAR_secrets_version: ${{ vars.TF_SECRETS_VERSION || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.8"
+          terraform_wrapper: false
+
+      - name: Credenciales temporales de AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_TF_APPLY_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          role-duration-seconds: 7200
+
+      - name: Formato
+        run: terraform fmt -check -recursive ..
+
+      - name: Init (state en S3)
+        run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Validate
+        run: terraform validate
+
+      - name: Plan
+        run: terraform plan -out=tfplan -no-color | tee plan.txt
+
+      - name: Apply
+        run: terraform apply tfplan
+
+      - name: Outputs para el despliegue
+        id: outputs
+        run: |
+          OUT=$(terraform output -json)
+          {
+            echo "app_url=$(jq -r .app_url.value <<< "$OUT")"
+            echo "cluster=$(jq -r .cluster_name.value <<< "$OUT")"
+            echo "service=$(jq -r .service_name.value <<< "$OUT")"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Infraestructura"
+            echo ""
+            grep -E '^(Plan:|No changes)' plan.txt || echo 'Sin resumen del plan'
+            echo ""
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| URL | $(jq -r .app_url.value <<< "$OUT") |"
+            echo "| Callback de Google | $(jq -r .google_callback_url.value <<< "$OUT") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Despliegue continuo a AWS (ECS Fargate), sobre la infraestructura que acaba de aplicar el job infra.
+  # Credenciales por OIDC del rol recall-github-deploy (environment production): imágenes, migraciones y servicio
+  deploy:
+    name: Despliegue a producción (ECS)
+    needs: infra
     runs-on: ubuntu-24.04-arm # Fargate corre en ARM64 (Graviton): la imagen se construye nativa, sin emulación
     environment:
       name: production
-      url: ${{ vars.PROD_URL }}
+      url: ${{ needs.infra.outputs.app_url }}
     concurrency:
       group: deploy-production
       cancel-in-progress: false
@@ -233,8 +322,9 @@ jobs:
       id-token: write
     env:
       AWS_REGION: us-east-1
-      CLUSTER: recall
-      SERVICE: recall-api
+      CLUSTER: ${{ needs.infra.outputs.cluster }}
+      SERVICE: ${{ needs.infra.outputs.service }}
+      PROD_URL: ${{ needs.infra.outputs.app_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -271,23 +361,27 @@ jobs:
           docker push "$IMAGE:tools-$TAG"
           docker push "$IMAGE:tools"
 
+      # Terraform registra la configuración (variables, secretos, roles, logs) en la última revisión de cada familia.
+      # Aquí solo se cambia la imagen por la de este commit (y APP_VERSION en el API) y se registra una revisión nueva
       - name: Task definitions de esta versión
         run: |
-          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          DOMAIN="${PROD_URL#https://}"
-          for f in task-definition tools-task-definition; do
-            sed -e "s|<ACCOUNT_ID>|$ACCOUNT_ID|g" -e "s|<CLOUDFRONT_DOMAIN>|$DOMAIN|g" -e "s|<TAG>|$TAG|g" \
-              "docs/aws/$f.json" > "$RUNNER_TEMP/$f.json"
-            if grep -q '<[A-Z_]*>' "$RUNNER_TEMP/$f.json"; then echo "::error::Quedó un placeholder sin reemplazar en $f.json"; exit 1; fi
-          done
+          STRIP='del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)'
+          aws ecs describe-task-definition --task-definition recall-api --query taskDefinition --output json \
+            | jq --arg image "$IMAGE:$TAG" --arg tag "$TAG" "$STRIP
+                | .containerDefinitions[0].image = \$image
+                | .containerDefinitions[0].environment |= map(if .name == \"APP_VERSION\" then .value = \$tag else . end)" \
+            > "$RUNNER_TEMP/task-definition.json"
+          aws ecs describe-task-definition --task-definition recall-tools --query taskDefinition --output json \
+            | jq --arg image "$IMAGE:tools-$TAG" "$STRIP | .containerDefinitions[0].image = \$image" \
+            > "$RUNNER_TEMP/tools-task-definition.json"
           TOOLS_TD=$(aws ecs register-task-definition --cli-input-json "file://$RUNNER_TEMP/tools-task-definition.json" \
             --query taskDefinition.taskDefinitionArn --output text)
           echo "TOOLS_TD=$TOOLS_TD" >> "$GITHUB_ENV"
-        env:
-          PROD_URL: ${{ vars.PROD_URL }}
 
       # Antes de cambiar el API: si una migración falla, el despliegue se detiene y sigue corriendo la versión anterior
-      - name: Migraciones (tarea de ECS de una sola ejecución)
+      # La tarea corre `npm run db:release`: crea o actualiza el usuario del API y su base (prisma/bootstrap-db.ts) y
+      # aplica las migraciones. Con la infraestructura recién creada, este es el paso que prepara la base vacía
+      - name: Base de datos y migraciones (tarea de ECS de una sola ejecución)
         run: |
           NETWORK=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
             --query 'services[0].networkConfiguration' --output json)
@@ -298,17 +392,19 @@ jobs:
           EXIT_CODE=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --query 'tasks[0].containers[0].exitCode' --output text)
           aws logs get-log-events --log-group-name /ecs/recall-tools --log-stream-name "tools/tools/${TASK##*/}" \
             --query 'events[].message' --output text | tr '\t' '\n' || true
-          if [ "$EXIT_CODE" != "0" ]; then echo "::error::Las migraciones terminaron con código $EXIT_CODE"; exit 1; fi
+          if [ "$EXIT_CODE" != "0" ]; then echo "::error::El bootstrap de la base o las migraciones terminaron con código $EXIT_CODE"; exit 1; fi
 
       # Registra la revisión nueva, actualiza el servicio y espera a que quede estable. El servicio tiene circuit breaker
-      # con rollback: si la versión nueva no pasa el health check del ALB (/health/ready), ECS regresa a la anterior
+      # con rollback: si la versión nueva no pasa el health check del ALB (/health/ready), ECS regresa a la anterior.
+      # desired-count: Terraform crea el servicio con 0 tareas (aún no hay imagen); aquí queda en 1
       - name: Despliegue del API
         id: deploy
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
           task-definition: ${{ runner.temp }}/task-definition.json
-          cluster: recall
-          service: recall-api
+          cluster: ${{ env.CLUSTER }}
+          service: ${{ env.SERVICE }}
+          desired-count: 1
           wait-for-service-stability: true
 
       - name: Smoke test contra la URL pública
@@ -335,5 +431,4 @@ jobs:
           echo "::error::/health/live responde la versión '$VERSION' y no $TAG: ¿ECS regresó a la versión anterior?"
           exit 1
         env:
-          PROD_URL: ${{ vars.PROD_URL }}
           TASK_DEFINITION_ARN: ${{ steps.deploy.outputs.task-definition-arn }}

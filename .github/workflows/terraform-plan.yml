@@ -1,0 +1,89 @@
+name: Terraform plan
+
+# En cada pull request que toca la infraestructura: formato, validación de los dos stacks y el plan de producción
+# contra el state real, con un rol de solo lectura. El plan va al resumen del job (no como comentario: el repo es
+# público). El apply lo hace el job infra de ci.yml al integrar en main
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/terraform-*.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # Valores de relleno: los parámetros de SSM que vienen de GitHub son de solo escritura, así que el plan no los compara
+  # y estos valores nunca se escriben. Los secrets reales solo existen en el environment production
+  TF_VAR_smtp_host: plan-placeholder
+  TF_VAR_smtp_port: "587"
+  TF_VAR_smtp_secure: "false"
+  TF_VAR_smtp_user: plan-placeholder
+  TF_VAR_smtp_pass: plan-placeholder
+  TF_VAR_mail_from: plan-placeholder
+  TF_VAR_google_client_id: plan-placeholder
+  TF_VAR_google_client_secret: plan-placeholder
+  TF_VAR_secrets_version: ${{ vars.TF_SECRETS_VERSION || '1' }}
+
+jobs:
+  plan:
+    name: Plan de producción
+    # Los PR desde forks no reciben token OIDC ni variables
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.8"
+          terraform_wrapper: false
+
+      - name: Formato
+        run: terraform fmt -check -recursive infra
+
+      - name: Validate del bootstrap
+        working-directory: infra/bootstrap
+        run: terraform init -backend=false && terraform validate
+
+      - name: Credenciales temporales de AWS (OIDC, solo lectura)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_TF_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Init de producción (state en S3)
+        working-directory: infra/production
+        run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Validate de producción
+        working-directory: infra/production
+        run: terraform validate
+
+      - name: Plan
+        working-directory: infra/production
+        run: |
+          terraform plan -lock-timeout=5m -no-color | tee plan.txt
+          {
+            echo "### Plan de producción"
+            echo ""
+            grep -E '^(Plan:|No changes)' plan.txt || echo 'Sin resumen'
+            echo ""
+            echo "<details><summary>Plan completo</summary>"
+            echo ""
+            echo '```'
+            sed -n '/Terraform will perform\|No changes/,$p' plan.txt | head -c 900000
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"

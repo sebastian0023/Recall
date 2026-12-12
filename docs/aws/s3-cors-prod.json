@@ -1,9 +1,0 @@
-[
-  {
-    "AllowedOrigins": ["https://<CLOUDFRONT_DOMAIN>"],
-    "AllowedMethods": ["PUT", "GET"],
-    "AllowedHeaders": ["Content-Type"],
-    "ExposeHeaders": ["ETag"],
-    "MaxAgeSeconds": 3000
-  }
-]

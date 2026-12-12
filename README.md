@@ -4,18 +4,20 @@
 
 ## Producción
 
-El API está desplegado en AWS y se publica con HTTPS en un dominio de CloudFront (sin dominio propio). El cliente son las vistas web que sirve el mismo API.
+El API se despliega en AWS y se publica con HTTPS en un dominio de CloudFront (sin dominio propio). El cliente son las vistas web que sirve el mismo API. Toda la infraestructura está en [Terraform](infra/) y la crea y actualiza GitHub Actions al integrar en `main`; cuando no se usa se destruye con el workflow **Terraform destroy** para no gastar (ver [Despliegue en AWS](#despliegue-en-aws)).
 
-| Qué | URL |
+**La URL cambia cada vez que se recrea la infraestructura.** La actual sale en el resumen del último despliegue (*Actions* → *CI* → job *Infraestructura (Terraform)*) y con `terraform -chdir=infra/production output app_url`. Si producción está apagada, no responde.
+
+| Qué | Ruta sobre la URL de CloudFront (`https://<id>.cloudfront.net`) |
 | --- | --- |
-| **Cliente** (vistas web) | <https://dh70cid773wxv.cloudfront.net/login> |
-| **API** (URL base) | `https://dh70cid773wxv.cloudfront.net/api/v1` |
-| Documentación interactiva (Swagger) | <https://dh70cid773wxv.cloudfront.net/docs> |
-| Health check | <https://dh70cid773wxv.cloudfront.net/health/ready>: 200 si la base de datos responde |
-| Versión desplegada | <https://dh70cid773wxv.cloudfront.net/health/live>: `version` es el SHA corto del commit |
-| Tiempo real (Socket.IO) | `wss://dh70cid773wxv.cloudfront.net` |
+| **Cliente** (vistas web) | `/login` |
+| **API** (URL base) | `/api/v1` |
+| Documentación interactiva (Swagger) | `/docs` |
+| Health check | `/health/ready`: 200 si la base de datos responde |
+| Versión desplegada | `/health/live`: `version` es el SHA corto del commit |
+| Tiempo real (Socket.IO) | `wss://<id>.cloudfront.net` |
 
-**Usuarios de prueba en producción.** Son los del [seed](#datos-de-prueba-seed), con otra contraseña: la de `SEED_PASSWORD` de producción, que **se entrega aparte** junto con esta URL (este repositorio es público y `Recall2026!` daría acceso de administrador a cualquiera).
+**Usuarios de prueba en producción.** Son los del [seed](#datos-de-prueba-seed), con otra contraseña: la de `SEED_PASSWORD` de producción, que genera Terraform y se lee de SSM (`aws ssm get-parameter --name /recall/prod/SEED_PASSWORD --with-decryption`). Se entrega aparte junto con la URL: este repositorio es público y `Recall2026!` daría acceso de administrador a cualquiera. Después de recrear la infraestructura la base está vacía y la contraseña es otra: hay que volver a correr el seed (ver [Despliegue continuo, migraciones y seed](#despliegue-continuo-migraciones-y-seed)).
 
 | Usuario | Rol | Para probar |
 | --- | --- | --- |
@@ -170,27 +172,27 @@ Todas están en `.env.example`. **Nunca se suben credenciales al repositorio** (
 
 #### Desarrollo y producción
 
-En desarrollo todo sale del `.env`. En producción no hay `.env`: los valores no secretos van en el `environment` de la task definition ([docs/aws/task-definition.json](docs/aws/task-definition.json)) y los secretos en **SSM Parameter Store** (`/recall/prod/*`), que ECS inyecta al arrancar la tarea.
+En desarrollo todo sale del `.env`. En producción no hay `.env`: los valores no secretos van en el `environment` de la task definition ([infra/production/ecs.tf](infra/production/ecs.tf)) y los secretos en **SSM Parameter Store** (`/recall/prod/*`, [infra/production/secrets.tf](infra/production/secrets.tf)), que ECS inyecta al arrancar la tarea.
 
 | Variable | Desarrollo (`.env`) | Producción | Dónde vive en producción |
 | --- | --- | --- | --- |
 | `NODE_ENV` | `development` | `production` | Task definition |
 | `PORT`, `LOG_LEVEL` | `3000`, `info` | `3000`, `info` | Task definition |
-| `APP_URL`, `CORS_ORIGINS` | `http://localhost:3000` | `https://dh70cid773wxv.cloudfront.net` | Task definition |
+| `APP_URL`, `CORS_ORIGINS` | `http://localhost:3000` | La URL de CloudFront (Terraform la toma de la distribución) | Task definition |
 | `TRUST_PROXY` | Vacía | `2` (CloudFront → ALB) | Task definition |
 | `APP_VERSION` | Vacía (`dev`) | SHA corto del commit | La pone el pipeline en la task definition |
 | `DATABASE_URL` | PostgreSQL de Docker Compose | RDS con el usuario `recall_app` y `sslmode=verify-full` | SSM (SecureString) |
-| `JWT_SECRET` | El de ejemplo | Aleatorio, generado con `openssl rand` | SSM (SecureString) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `MAIL_FROM` | Mailpit (`localhost:1025`) | Gmail (`smtp.gmail.com:465` con TLS) | SSM (String) |
-| `SMTP_PASS` | Vacía | Contraseña de aplicación de Gmail | SSM (SecureString) |
+| `JWT_SECRET` | El de ejemplo | Aleatorio, de 64 caracteres, generado por Terraform | SSM (SecureString) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `MAIL_FROM` | Mailpit (`localhost:1025`) | Gmail (`smtp.gmail.com:465` con TLS) | SSM (String), desde los secrets del environment `production` |
+| `SMTP_USER`, `SMTP_PASS` | Vacías | La cuenta de Gmail y su contraseña de aplicación | SSM (SecureString), desde los secrets del environment `production` |
 | `MAIL_BLOCKED_DOMAINS` | Vacía | `recall.app` | Task definition |
-| `GOOGLE_CLIENT_ID` | Opcional | Cliente OAuth de Google Cloud | SSM (String) |
-| `GOOGLE_CLIENT_SECRET` | Opcional | Secreto del mismo cliente | SSM (SecureString) |
-| `GOOGLE_CALLBACK_URL` | `http://localhost:3000/google_confirm` | `https://dh70cid773wxv.cloudfront.net/google_confirm` | Task definition |
+| `GOOGLE_CLIENT_ID` | Opcional | Cliente OAuth de Google Cloud | SSM (String), desde los secrets del environment `production` |
+| `GOOGLE_CLIENT_SECRET` | Opcional | Secreto del mismo cliente | SSM (SecureString), desde los secrets del environment `production` |
+| `GOOGLE_CALLBACK_URL` | `http://localhost:3000/google_confirm` | `<URL de CloudFront>/google_confirm` (output `google_callback_url`) | Task definition |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Llaves de un usuario de IAM | **No existen**: el API usa el *task role* `recall-api-task` | — |
 | `AWS_REGION`, `STORAGE_DRIVER` | `us-east-1`, `s3` | `us-east-1`, `s3` | Task definition |
 | `S3_BUCKET` | `recall-audio-dev` | `recall-audio-prod` | Task definition |
-| `SEED_PASSWORD` | Vacía (`Recall2026!`) | Aleatoria; se entrega aparte | SSM (SecureString), solo en la task de tools |
+| `SEED_PASSWORD` | Vacía (`Recall2026!`) | Aleatoria, generada por Terraform; se entrega aparte | SSM (SecureString), solo en la task de tools |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `recall` | No se usan (son de Docker Compose) | — |
 | Las demás (`JWT_EXPIRES_IN`, vigencias, tiempos límite y tamaños máximos) | Valor por defecto | Valor por defecto | El código |
 
@@ -204,6 +206,8 @@ En desarrollo todo sale del `.env`. En producción no hay `.env`: los valores no
 | `npm run build` | `prisma generate && tsc` |
 | `npm start` | `node dist/index.js` |
 | `npm run db:deploy` | `prisma migrate deploy` (aplica migraciones existentes) |
+| `npm run db:bootstrap` | `tsx prisma/bootstrap-db.ts`: en RDS, con el usuario maestro, crea o actualiza el usuario `recall_app` y su base (lee `DB_HOST`, `DB_ADMIN_USER`, `DB_ADMIN_PASSWORD` y `APP_DB_PASSWORD`; lo corre la task de tools) |
+| `npm run db:release` | `db:bootstrap` y después `prisma migrate deploy`: el comando por defecto de la task de tools en cada despliegue |
 | `npm run db:migrate` | `prisma migrate dev` (crea una migración nueva en desarrollo) |
 | `npm run db:generate` | `prisma generate` |
 | `npm run seed` | `tsx prisma/seed.ts` (limpia y carga los datos de prueba, con sus archivos) |
@@ -723,16 +727,16 @@ Todas usan el layout [views/layouts/main.hbs](views/layouts/main.hbs) con la bar
 
 ## Configuración para el cliente
 
-Lo que necesita un cliente (otra app web, una app móvil, Postman o un script) para usar el API de producción.
+Lo que necesita un cliente (otra app web, una app móvil, Postman o un script) para usar el API de producción. `<URL>` es la URL de CloudFront del último despliegue (ver [Producción](#producción)).
 
 | Qué | Valor |
 | --- | --- |
-| URL base del API | `https://dh70cid773wxv.cloudfront.net/api/v1` |
+| URL base del API | `<URL>/api/v1` |
 | Formato | JSON (`Content-Type: application/json`); las subidas de archivos van como `multipart/form-data` |
 | Errores | `{ "error": { "message", "details"?, "code"?, "requestId" } }` con el status HTTP correcto. Ver [Validaciones y errores](#validaciones-y-errores) |
 | Sesión | `Authorization: Bearer <accessToken>` |
-| Tiempo real | `wss://dh70cid773wxv.cloudfront.net` (Socket.IO, ruta por defecto `/socket.io`) |
-| Orígenes permitidos (CORS) | `https://dh70cid773wxv.cloudfront.net` |
+| Tiempo real | `<URL>` con `wss://` (Socket.IO, ruta por defecto `/socket.io`) |
+| Orígenes permitidos (CORS) | `<URL>` y los de la variable `extra_cors_origins` de Terraform |
 | Encabezados que el navegador puede leer | `X-Request-Id` (el id de la petición en el log) y `Content-Disposition` |
 
 **Sesión.**
@@ -745,7 +749,7 @@ Lo que necesita un cliente (otra app web, una app móvil, Postman o un script) p
 ```js
 import { io } from "socket.io-client";
 
-const socket = io("https://dh70cid773wxv.cloudfront.net", { auth: { token: accessToken } });
+const socket = io("https://<id>.cloudfront.net", { auth: { token: accessToken } });
 socket.on("connect_error", (err) => console.log(err.message, err.data?.code)); // UNAUTHORIZED sin token válido
 ```
 
@@ -753,62 +757,97 @@ Los eventos y las rooms están en [Tiempo real](#tiempo-real-socketio).
 
 **CORS.** El API solo responde con `Access-Control-Allow-Origin` a los orígenes de `CORS_ORIGINS`; el navegador bloquea las respuestas para cualquier otro. Postman, `curl` y las apps móviles no mandan `Origin` y no les afecta. Socket.IO usa la misma lista.
 
-**Subir audio desde el navegador.** `POST /api/v1/recordings/upload-url` devuelve una URL firmada de S3 y el navegador hace el `PUT` directo al bucket. Por eso el origen del cliente también tiene que estar en el CORS del bucket ([docs/aws/s3-cors-prod.json](docs/aws/s3-cors-prod.json)). Un cliente que no es web no lo necesita.
+**Subir audio desde el navegador.** `POST /api/v1/recordings/upload-url` devuelve una URL firmada de S3 y el navegador hace el `PUT` directo al bucket. Por eso el origen del cliente también tiene que estar en el CORS del bucket. Terraform pone la misma lista de orígenes en el API y en el bucket ([infra/production/storage.tf](infra/production/storage.tf)). Un cliente que no es web no lo necesita.
 
 **Agregar el dominio de un cliente nuevo.**
 
-1. En [docs/aws/task-definition.json](docs/aws/task-definition.json), agrega el origen a `CORS_ORIGINS`, separado por coma, con `https://` y sin `/` al final: `"https://<CLOUDFRONT_DOMAIN>,https://app.ejemplo.com"`.
-2. Si ese cliente sube audio desde el navegador, agrégalo también a `AllowedOrigins` de [docs/aws/s3-cors-prod.json](docs/aws/s3-cors-prod.json).
-3. Abre un Pull Request. Al integrarlo en `main`, el pipeline despliega la task definition nueva con el CORS actualizado. El CORS del bucket no lo aplica el pipeline: pégalo en la consola (S3 → `recall-audio-prod` → *Permissions* → *CORS*).
+1. En [infra/production/variables.tf](infra/production/variables.tf), agrega el origen a `extra_cors_origins`, con `https://` y sin `/` al final: `default = ["https://app.ejemplo.com"]`.
+2. Abre un Pull Request: el workflow **Terraform plan** muestra el cambio en `CORS_ORIGINS` de la task definition y en el CORS del bucket.
+3. Al integrarlo en `main`, el job `infra` aplica los dos cambios y el job `deploy` despliega la revisión nueva del API.
 4. Comprueba que el origen quedó permitido:
 
    ```bash
-   curl -s -o /dev/null -D - -H "Origin: https://app.ejemplo.com" https://dh70cid773wxv.cloudfront.net/health | grep -i access-control-allow-origin
+   curl -s -o /dev/null -D - -H "Origin: https://app.ejemplo.com" "$(terraform -chdir=infra/production output -raw app_url)/health" | grep -i access-control-allow-origin
    ```
 
 ## Despliegue en AWS
 
-Todo vive en `us-east-1` y lleva la etiqueta `Project=recall`. Las plantillas están en [docs/aws/](docs/aws/) con marcadores en lugar de los valores propios de la cuenta: `<ACCOUNT_ID>`, `<CLOUDFRONT_DOMAIN>`, `<TAG>` (SHA corto del commit), `<ALB_DNS>` y `<CALLER_REFERENCE>`.
+Todo vive en `us-east-1`, lleva las etiquetas `Project=recall` y `ManagedBy=Terraform`, y está definido con **Terraform** en [infra/](infra/). Hay dos stacks:
+
+| Stack | Qué contiene | Quién lo aplica |
+| --- | --- | --- |
+| [infra/bootstrap/](infra/bootstrap/) | El bucket del state (`recall-<cuenta>-tfstate`, versionado y cifrado) y los tres roles que GitHub Actions asume por OIDC | Una persona, **una sola vez**, desde su máquina (ver [Bootstrap](#bootstrap-una-sola-vez)) |
+| [infra/production/](infra/production/) | Toda la producción (tabla de abajo) | GitHub Actions: plan en cada PR y apply al integrar en `main` |
+
+El *identity provider* OIDC de GitHub (`token.actions.githubusercontent.com`) **no lo crea ni lo borra** ningún stack: es de toda la cuenta y lo usan otros proyectos. El bootstrap solo lo lee.
 
 ### Piezas
 
 | Pieza | Recurso | Configuración | Archivo |
 | --- | --- | --- | --- |
-| Red | VPC por defecto y tres security groups: `recall-alb-sg`, `recall-api-sg` y `recall-db-sg` | ALB: puerto 80 solo desde la *prefix list* de CloudFront (`pl-3b927c52`). Tareas: 3000 solo desde el ALB. RDS: 5432 solo desde las tareas | — |
-| Base de datos | RDS `recall-prod` | PostgreSQL 17.12, `db.t4g.micro`, 20 GB `gp3` cifrados, Single-AZ, **sin IP pública**, respaldos de 1 día y protección contra borrado. El usuario maestro `recall_admin` tiene la contraseña en Secrets Manager; el API usa `recall_app`, dueño de la base `recall`, sin superusuario ni permiso para crear bases o roles. TLS con `sslmode=verify-full` (la imagen trae el CA de RDS en `NODE_EXTRA_CA_CERTS`) | [rds-setup.sql](docs/aws/rds-setup.sql) |
-| Imágenes | ECR `recall-api` | `recall-api:<sha>` (el API, etapa `runtime` del [Dockerfile](Dockerfile)) y `recall-api:tools-<sha>` (migraciones y seed, etapa `tools`) | [Dockerfile](Dockerfile) |
-| Cómputo | ECS: cluster `recall` y servicio `recall-api` | Fargate **ARM64** (Graviton), 0.25 vCPU y 512 MB, 1 tarea, *circuit breaker* con rollback e IP pública para llegar a ECR y SSM sin NAT. La task `recall-tools` corre las migraciones y el seed | [task-definition.json](docs/aws/task-definition.json), [tools-task-definition.json](docs/aws/tools-task-definition.json) |
-| Balanceador | ALB `recall-alb` y target group `recall-api-tg` | Listener HTTP:80; destinos por IP en el puerto 3000; health check `/health/ready` cada 15 s; 30 s para drenar conexiones al reemplazar una tarea | — |
-| HTTPS | CloudFront | Certificado de `*.cloudfront.net`, HTTP → HTTPS (301), **sin caché** (`Managed-CachingDisabled`), reenvía encabezados, cookies y query (`Managed-AllViewer`), WebSockets y 60 s de espera al origen | [cloudfront-distribution.json](docs/aws/cloudfront-distribution.json) |
-| Archivos | S3 `recall-audio-prod` | Privado (*Block Public Access*), cifrado AES256 y CORS solo desde la URL pública | [s3-cors-prod.json](docs/aws/s3-cors-prod.json) |
-| Secretos | SSM Parameter Store `/recall/prod/*` | SecureString: `DATABASE_URL`, `JWT_SECRET`, `SMTP_PASS`, `GOOGLE_CLIENT_SECRET` y `SEED_PASSWORD`. String: los demás | — |
-| Permisos | IAM: `recall-ecs-execution`, `recall-api-task` y `recall-github-deploy` | Ejecución: bajar imágenes, escribir logs y leer solo `/recall/prod/*`. Tarea: el bucket, Transcribe y Bedrock. Despliegue: OIDC desde el environment `production` del repositorio | [ecs-task-trust-policy.json](docs/aws/ecs-task-trust-policy.json), [ecs-execution-policy.json](docs/aws/ecs-execution-policy.json), [task-role-policy.json](docs/aws/task-role-policy.json), [github-deploy-trust-policy.json](docs/aws/github-deploy-trust-policy.json), [github-deploy-policy.json](docs/aws/github-deploy-policy.json) |
-| Logs | CloudWatch: `/ecs/recall-api` y `/ecs/recall-tools` | JSON de pino, 30 días | — |
+| Red | VPC por defecto y tres security groups: `recall-alb-sg`, `recall-api-sg` y `recall-db-sg` | ALB: puerto 80 solo desde la *prefix list* de CloudFront (`com.amazonaws.global.cloudfront.origin-facing`). Tareas: 3000 solo desde el ALB. RDS: 5432 solo desde las tareas | [network.tf](infra/production/network.tf) |
+| Base de datos | RDS `recall-prod` | PostgreSQL 17, `db.t4g.micro`, 20 GB `gp3` cifrados, Single-AZ, **sin IP pública**, respaldos de 1 día y protección contra borrado. El usuario maestro `recall_admin` tiene la contraseña en Secrets Manager (la administra RDS); el API usa `recall_app`, dueño de la base `recall`, sin superusuario ni permiso para crear bases o roles. TLS con `sslmode=verify-full` (la imagen trae el CA de RDS en `NODE_EXTRA_CA_CERTS`) | [database.tf](infra/production/database.tf), [bootstrap-db.ts](prisma/bootstrap-db.ts) |
+| Imágenes | ECR `recall-api` | `recall-api:<sha>` (el API, etapa `runtime` del [Dockerfile](Dockerfile)) y `recall-api:tools-<sha>` (bootstrap de la base, migraciones y seed, etapa `tools`). Se quedan las 20 más recientes | [ecs.tf](infra/production/ecs.tf) |
+| Cómputo | ECS: cluster `recall` y servicio `recall-api` | Fargate **ARM64** (Graviton), 0.25 vCPU y 512 MB, 1 tarea, *circuit breaker* con rollback e IP pública para llegar a ECR y SSM sin NAT. La task `recall-tools` prepara la base y corre las migraciones y el seed | [ecs.tf](infra/production/ecs.tf) |
+| Balanceador | ALB `recall-alb` y target group `recall-api-tg` | Listener HTTP:80; destinos por IP en el puerto 3000; health check `/health/ready` cada 15 s; 30 s para drenar conexiones al reemplazar una tarea | [alb.tf](infra/production/alb.tf) |
+| HTTPS | CloudFront | Certificado de `*.cloudfront.net`, HTTP → HTTPS (301), **sin caché** (`Managed-CachingDisabled`), reenvía encabezados, cookies y query (`Managed-AllViewer`), WebSockets y 60 s de espera al origen | [cdn.tf](infra/production/cdn.tf) |
+| Archivos | S3 `recall-audio-prod` | Privado (*Block Public Access*), cifrado AES256 y CORS solo desde la URL pública y `extra_cors_origins` | [storage.tf](infra/production/storage.tf) |
+| Secretos | SSM Parameter Store `/recall/prod/*` | Generados por Terraform: `JWT_SECRET`, `SEED_PASSWORD`, `APP_DB_PASSWORD` y `DATABASE_URL`. Desde los secrets del environment `production`: `SMTP_*`, `MAIL_FROM` y `GOOGLE_*`, como parámetros de **solo escritura** (`value_wo`): no quedan en el state | [secrets.tf](infra/production/secrets.tf) |
+| Permisos | IAM: `recall-ecs-execution` y `recall-api-task` | Ejecución: bajar imágenes, escribir logs, leer solo `/recall/prod/*` y el secreto maestro de RDS (solo lo pide la task de tools). Tarea: el bucket, Transcribe y Bedrock | [iam.tf](infra/production/iam.tf) |
+| Logs | CloudWatch: `/ecs/recall-api` y `/ecs/recall-tools` | JSON de pino, 30 días | [ecs.tf](infra/production/ecs.tf) |
 
-### Cómo se armó
+Los roles de GitHub están en [infra/bootstrap/main.tf](infra/bootstrap/main.tf). Los tres se asumen por OIDC, sin llaves:
 
-El primer despliegue se hizo una vez a mano con la AWS CLI, en este orden. Desde entonces el pipeline se encarga de las imágenes, las migraciones y el servicio.
+| Rol | Quién lo asume | Qué puede hacer |
+| --- | --- | --- |
+| `recall-terraform-plan` | Los pull requests de este repositorio (`…:pull_request`) | Leer (`ReadOnlyAccess`) y el archivo de bloqueo del state. Nada más |
+| `recall-terraform-apply` | El environment `production` (`…:environment:production`), que solo acepta `main` | Crear, cambiar y destruir los recursos de producción, limitado a los nombres `recall-*`. En IAM solo toca `recall-ecs-execution` y `recall-api-task`: no puede cambiarse a sí mismo ni a los otros roles |
+| `recall-github-deploy` | El environment `production` | Subir imágenes a `recall-api`, registrar task definitions, actualizar el servicio `recall-api`, correr `recall-tools` y pasar los dos roles de la app a ECS |
 
-1. **Red:** los tres security groups de la tabla.
-2. **Base de datos:** el subnet group `recall-db-subnets` y la instancia de RDS, pública solo durante la preparación y únicamente para la IP de quien la hizo. Se corre [rds-setup.sql](docs/aws/rds-setup.sql) con `psql` (su encabezado explica cómo; la contraseña de `recall_app` se genera en el momento y nunca aparece en la terminal), se guarda `DATABASE_URL` en SSM y la instancia vuelve a ser privada.
-3. **Secretos:** `JWT_SECRET` (`openssl rand`), `SMTP_*`, `MAIL_FROM`, `GOOGLE_*` y `SEED_PASSWORD` en SSM. Los valores se escriben con `aws ssm put-parameter --cli-input-json file://…` desde un archivo temporal con permisos 600, para que no queden en el historial ni en la lista de procesos.
-4. **Permisos:** los roles de ejecución y de tarea con sus políticas.
-5. **Imágenes:** el repositorio de ECR y las primeras imágenes (`docker build --platform linux/arm64 --target runtime` y `--target tools`).
-6. **ECS y ALB:** los grupos de logs, el cluster, las task definitions, el ALB con su target group y el servicio. Cada plantilla se llena así antes de registrarla:
+### Cómo despliega el pipeline
 
-   ```bash
-   sed -e "s/<ACCOUNT_ID>/$ACCOUNT_ID/g" -e "s/<CLOUDFRONT_DOMAIN>/$CLOUDFRONT_DOMAIN/g" -e "s/<TAG>/$TAG/g" \
-     docs/aws/task-definition.json > /tmp/task-definition.json
-   aws ecs register-task-definition --cli-input-json file:///tmp/task-definition.json
-   ```
+Al integrar en `main` (o con *Actions* → *CI* → *Run workflow*), después de que pasan lint, build, pruebas y la colección de Postman:
 
-7. **CloudFront:** la distribución con el DNS del ALB como origen.
-8. **S3:** el bucket con su CORS.
-9. **Despliegue continuo:** el rol `recall-github-deploy` y el environment `production` de GitHub (ver [CI/CD](#cicd-github-actions)).
+1. **`infra`** (Terraform): `fmt`, `validate`, `plan` y `apply` de `infra/production`. Si la infraestructura no existe, la crea completa (unos 15 minutos por RDS y CloudFront); si existe, solo aplica lo que cambió en `infra/` (sin cambios, no toca nada). Deja la URL en el resumen de la corrida.
+2. **`deploy`**: construye las dos imágenes en un runner ARM64 y las sube a ECR. Toma la última revisión de cada task definition (la configuración la puso Terraform), le cambia la imagen por la del commit y registra la nueva. Corre la task `recall-tools` (`npm run db:release`: crea o actualiza `recall_app` y su base y aplica las migraciones), despliega el servicio con 1 tarea y comprueba que `/health/live` de la URL pública devuelva el SHA nuevo.
+
+**Reparto entre Terraform y el pipeline.** Terraform es dueño de la infraestructura y de la *configuración* de las task definitions (variables, secretos, roles, logs). El job `deploy` es dueño de las *versiones*: la imagen y la revisión que corre el servicio. Por eso el servicio ignora `task_definition` y `desired_count` en Terraform. Terraform lo crea con 0 tareas (en la primera creación aún no hay imagen) y `deploy` lo deja en 1.
+
+**Cambiar un secret de GitHub** (SMTP o Google): actualízalo en *Settings* → *Environments* → `production`, sube la variable del repositorio `TF_SECRETS_VERSION` (por ejemplo de `1` a `2`) y vuelve a correr *CI*. Terraform no guarda esos valores, así que no puede saber que cambiaron: la versión es lo que hace que los vuelva a escribir en SSM.
+
+### Bootstrap (una sola vez)
+
+Con credenciales de administrador de la cuenta, en local:
+
+```bash
+cd infra/bootstrap
+mv backend.tf backend.tf.off            # el bucket del state aún no existe: el primer apply usa state local
+terraform init && terraform apply
+mv backend.tf.off backend.tf
+terraform init -migrate-state           # sube el state del bootstrap al bucket que acaba de crear
+rm -f terraform.tfstate terraform.tfstate.backup
+terraform output                        # los valores para GitHub
+```
+
+Si la cuenta es otra, cambia el bucket en [infra/bootstrap/backend.tf](infra/bootstrap/backend.tf) y `github_sub_prefix` en [variables.tf](infra/bootstrap/variables.tf). Ese valor sale de `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`.
+
+En GitHub (*Settings* → *Secrets and variables* → *Actions*):
+
+| Tipo | Nombre | Valor |
+| --- | --- | --- |
+| Variable del repositorio | `TF_STATE_BUCKET` | Output `state_bucket` |
+| Variable del repositorio | `AWS_TF_PLAN_ROLE_ARN` | Output `terraform_plan_role_arn` |
+| Variable del repositorio | `AWS_TF_APPLY_ROLE_ARN` | Output `terraform_apply_role_arn` |
+| Variable del repositorio (opcional) | `TF_SECRETS_VERSION` | `1` |
+| Secret del repositorio | `AWS_DEPLOY_ROLE_ARN` | Output `github_deploy_role_arn` |
+| Secrets del environment `production` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Ver la tabla de [Desarrollo y producción](#desarrollo-y-producción) |
+
+Después de cada creación de la infraestructura, agrega el output `google_callback_url` (está en el resumen del job `infra`) como URI de redireccionamiento autorizado del cliente OAuth en Google Cloud Console. Sin eso, el login con Google falla con `redirect_uri_mismatch`.
 
 ### Despliegue continuo, migraciones y seed
 
-- **Al integrar en `main`** el job `deploy` construye las imágenes, aplica las migraciones con una tarea de `recall-tools` (`npm run db:deploy`), actualiza el servicio y comprueba la versión en la URL pública. Ver [CI/CD](#cicd-github-actions). Para volver a desplegar `main` sin cambios: *Actions* → *CI* → *Run workflow*.
+- **Al integrar en `main`** corren `infra` y `deploy` (arriba). Para volver a desplegar `main` sin cambios: *Actions* → *CI* → *Run workflow*.
+- **La base** no se prepara a mano: la task de tools corre [prisma/bootstrap-db.ts](prisma/bootstrap-db.ts) antes de cada migración. Con el usuario maestro crea `recall_app` y la base `recall`, o si ya existen solo deja la contraseña de `recall_app` igual a la de SSM. Se puede correr cuantas veces sea.
 - **El seed** no corre solo porque **borra todos los datos**. Se lanza a mano con la misma task de tools; la red es la del servicio:
 
   ```bash
@@ -832,6 +871,8 @@ npm run lint
 npm test
 npm run build
 docker build --target runtime -t recall-api:local .   # la imagen que se despliega (Fargate usa --platform linux/arm64)
+terraform fmt -recursive infra                         # si cambiaste la infraestructura
+terraform -chdir=infra/production init -backend=false && terraform -chdir=infra/production validate
 ```
 
 ### Logs y monitoreo
@@ -853,26 +894,29 @@ El estado del health check está en la consola: *EC2* → *Target groups* → `r
 | **Auto-Deploy** | ECS no mira el repositorio (equivale a *Auto-Deploy* desactivado): solo despliega el job `deploy`, después de que pasen los checks en `main` |
 | **Health Check Path** | Health check del target group: `/health/ready`. El ALB solo manda tráfico a tareas sanas y ECS reemplaza las que fallan |
 | Pestaña **Logs** | CloudWatch Logs (`/ecs/recall-api`), con `aws logs tail` o en la consola |
-| **Environment** y *Secret Files* | `environment` de la task definition (valores no secretos) y SSM Parameter Store (secretos) |
+| **Environment** y *Secret Files* | `environment` de la task definition (valores no secretos) y SSM Parameter Store (secretos), los dos definidos en Terraform |
+| *Blueprint* (`render.yaml`) | Terraform en [infra/](infra/): toda la infraestructura como código, con plan en cada PR y apply al integrar |
 | *Rollback* | Automático con el *circuit breaker*, o a mano con una revisión anterior de la task definition |
 | Tipo de instancia | Fargate: 0.25 vCPU y 512 MB en ARM64 |
 | PostgreSQL de Render | RDS PostgreSQL 17 privada, con un usuario de permisos mínimos |
 
-### Costo, pausa y apagado
+### Costo, apagar y volver a encender
 
-Encendido cuesta alrededor de **US$1.5 al día** (Fargate, RDS, ALB e IPs públicas). La infraestructura existe solo para la entrega final.
+Encendido cuesta alrededor de **US$1.5 al día** (Fargate, RDS, ALB e IPs públicas). El bootstrap (bucket del state y roles) cuesta centavos al mes y se queda siempre.
 
-- **Pausar** (deja de cobrar el cómputo; el ALB sigue): `aws ecs update-service --cluster recall --service recall-api --desired-count 0` y `aws rds stop-db-instance --db-instance-identifier recall-prod`. Mientras tanto la URL responde 503.
-- **Reanudar:** `aws rds start-db-instance --db-instance-identifier recall-prod`, esperar a que esté disponible (`aws rds wait db-instance-available …`) y `aws ecs update-service … --desired-count 1`.
-- **Apagar para siempre:** quitar la protección contra borrado de RDS y borrar los recursos con la etiqueta `Project=recall`. El *identity provider* OIDC de GitHub se queda: lo comparten otros proyectos de la cuenta.
+- **Apagar** (deja de cobrar todo): *Actions* → **Terraform destroy** → *Run workflow* sobre `main`, escribiendo `recall` para confirmar. Le quita la protección contra borrado a RDS, destruye todo `infra/production` (la base y los archivos **se pierden, sin snapshot**), da de baja las revisiones de las task definitions y deja en el resumen lo que quedó. No toca el bootstrap ni el *identity provider* OIDC.
+- **Volver a encender:** *Actions* → *CI* → *Run workflow* sobre `main`, o el siguiente merge. Terraform crea todo desde cero y `deploy` prepara la base vacía, migra y despliega. La URL de CloudFront es otra: actualiza el callback de Google y corre el seed si hacen falta datos de prueba.
+- **Integrar en `main` enciende producción** si estaba apagada. Si no la necesitas, vuelve a correr **Terraform destroy** después.
 
 ## CI/CD (GitHub Actions)
 
-Los workflows están en [.github/workflows/](.github/workflows/). `ci.yml` corre en cada `git push` (cualquier rama) y en los Pull Requests hacia `develop` y `main`; al integrar en `main` además **despliega a producción**.
+Los workflows están en [.github/workflows/](.github/workflows/). `ci.yml` corre en cada `git push` (cualquier rama) y en los Pull Requests hacia `develop` y `main`; al integrar en `main` además **aplica la infraestructura con Terraform y despliega a producción**.
 
 | Workflow | Qué hace |
 | --- | --- |
-| `ci.yml` | **Lint** (ESLint), **typecheck + build** (`prisma validate`, `tsc`), **pruebas con cobertura**, un job con PostgreSQL de servicio que aplica las migraciones, corre el seed dos veces (para comprobar que es repetible), arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos, y el **despliegue a AWS** (solo en `main`) |
+| `ci.yml` | **Lint** (ESLint), **typecheck + build** (`prisma validate`, `tsc`), **pruebas con cobertura**, un job con PostgreSQL de servicio que aplica las migraciones, corre el seed dos veces (para comprobar que es repetible), arranca el API, corre la colección de Postman con newman y revisa que las vistas muestren datos, y en `main` la **infraestructura con Terraform** y el **despliegue a AWS** |
+| `terraform-plan.yml` | En los Pull Requests que tocan `infra/`: `terraform fmt -check`, `validate` de los dos stacks y el `plan` de producción contra el state real, con el rol de solo lectura. El plan queda en el resumen del job |
+| `terraform-destroy.yml` | Manual (*Run workflow*, confirmando con `recall`): destruye toda la producción para que no cobre. Ver [Costo, apagar y volver a encender](#costo-apagar-y-volver-a-encender) |
 | `sonarqube.yml` | Análisis de SonarQube Cloud con el reporte de ESLint y la cobertura de las pruebas (`coverage/lcov.info`, con un PostgreSQL de servicio) y **Quality Gate**: si no pasa, el workflow falla. Corre en los Pull Requests y en push a `main` |
 | `docker.yml` | En cada Pull Request comprueba que el [Dockerfile](Dockerfile) construye. No publica: el único registro de imágenes es Amazon ECR, y lo llena el job `deploy` |
 
@@ -884,11 +928,12 @@ Jobs de `ci.yml`:
 | `build` | Typecheck y build | `prisma validate`, `tsc` y `npm run build`. Además corre `npm audit --audit-level=high` de forma **informativa** (`continue-on-error`): hoy reporta avisos que vienen de dependencias de terceros (`effect` por la CLI de Prisma, `cross-spawn` por `swagger-jsdoc` y `ws` por Socket.IO) y `npm audit fix` sin `--force` no los resuelve, así que el reporte queda en el log sin bloquear |
 | `test` | **Pruebas y cobertura** | Con un PostgreSQL de servicio (base `recall_test`): `npm ci` con la caché de `setup-node`, `npm run db:deploy` y `npm run test:coverage` (ver [Pruebas](#pruebas)). Deja la tabla de cobertura en el resumen del workflow y sube la carpeta `coverage/` como artifact `coverage` (14 días). Es el check que exige la protección de `main` y del que depende el despliegue |
 | `database` | Migraciones, seed y colección de Postman | Migraciones, seed dos veces, arranque del API, newman, vistas, `X-Request-Id`, Swagger (redocly) y que el log no tenga contraseñas ni tokens |
-| `deploy` | Despliegue a producción (ECS) | Solo en push a `main` (o a mano con *Run workflow*) y después de que pasen los cuatro anteriores. Pide credenciales temporales por **OIDC** al rol `recall-github-deploy` (sin llaves de AWS en GitHub), construye en un runner ARM64 la imagen del API (`recall-api:<sha>`) y la de tools (`recall-api:tools-<sha>`), las sube a ECR, corre las **migraciones** como tarea de ECS (si fallan, se detiene y sigue la versión anterior), despliega la revisión nueva del servicio esperando a que quede estable (con *circuit breaker* y rollback) y comprueba que `/health/live` de la URL pública devuelva el SHA nuevo |
+| `infra` | Infraestructura (Terraform) | Solo en push a `main` (o a mano con *Run workflow*) y después de que pasen los cuatro anteriores. Pide credenciales temporales por **OIDC** al rol `recall-terraform-apply`, corre `fmt`, `validate`, `plan` y `apply` de `infra/production` (crea todo si no existe) y pasa la URL, el cluster y el servicio al job siguiente |
+| `deploy` | Despliegue a producción (ECS) | Después de `infra`. Credenciales por **OIDC** del rol `recall-github-deploy` (sin llaves de AWS en GitHub). Construye en un runner ARM64 la imagen del API (`recall-api:<sha>`) y la de tools (`recall-api:tools-<sha>`) y las sube a ECR. Registra revisiones nuevas de las task definitions que dejó Terraform, con la imagen del commit, y corre la tarea de tools: **bootstrap de la base y migraciones** (si fallan, se detiene y sigue la versión anterior). Despliega el servicio con 1 tarea esperando a que quede estable (con *circuit breaker* y rollback) y comprueba que `/health/live` de la URL pública devuelva el SHA nuevo |
 
 Ningún secreto vive en el YAML: el `JWT_SECRET` de `ci.yml` es solo para el CI (no lo usa ningún entorno real) y las pruebas usan su propio secreto de prueba; las contraseñas de PostgreSQL son las de la base desechable del servicio.
 
-**Despliegue.** El job `deploy` usa el environment `production` de GitHub, que solo acepta la rama `main` y guarda el ARN del rol (`AWS_DEPLOY_ROLE_ARN`) y la URL pública (`PROD_URL`). El rol solo lo puede asumir ese environment de este repositorio y sus permisos ([docs/aws/github-deploy-policy.json](docs/aws/github-deploy-policy.json)) se limitan a subir imágenes a `recall-api`, registrar task definitions, actualizar el servicio `recall-api`, correr `recall-tools` y pasar los dos roles de Recall a ECS. En `main` una corrida nueva no cancela a la que está desplegando: se forma en la cola.
+**Despliegue.** Los jobs `infra` y `deploy` y el workflow Destroy usan el environment `production` de GitHub, que solo acepta la rama `main` y guarda los secrets de SMTP y Google. Los roles de apply y de despliegue solo los puede asumir ese environment de este repositorio; sus permisos están en [infra/bootstrap/main.tf](infra/bootstrap/main.tf) (ver [Despliegue en AWS](#despliegue-en-aws)). La URL pública ya no es una variable: sale de los outputs de Terraform. En `main` una corrida nueva no cancela a la que está aplicando o desplegando: se forma en la cola (el state de Terraform además se bloquea con `use_lockfile`).
 
 Para que SonarQube funcione hay que configurarlo una vez:
 
@@ -901,17 +946,21 @@ Para que SonarQube funcione hay que configurarlo una vez:
 
 ```
 recall-api/
-├── .github/workflows/        # CI/CD: ci, sonarqube, docker
+├── .github/workflows/        # CI/CD: ci, sonarqube, docker, terraform-plan, terraform-destroy
+├── infra/
+│   ├── bootstrap/            # Terraform: bucket del state y roles OIDC de GitHub (se aplica una vez)
+│   └── production/           # Terraform: toda la producción (la aplica el job infra)
 ├── docs/
 │   ├── api.postman_collection.json
 │   ├── postman-files/        # archivos de prueba de la carpeta Archivos (newman --working-dir)
-│   ├── aws/                  # política IAM mínima y CORS del bucket
+│   ├── aws/                  # desarrollo: política IAM mínima y CORS del bucket recall-audio-dev
 │   ├── documentacion.md      # fuente editable del documento (Markdown PDF)
 │   └── img/                  # logo, diagramas y evidencias del documento
 ├── prisma/
 │   ├── schema.prisma         # esquema de la base de datos
 │   ├── migrations/           # migraciones versionadas
-│   └── seed.ts               # datos de prueba (npm run seed)
+│   ├── seed.ts               # datos de prueba (npm run seed)
+│   └── bootstrap-db.ts       # usuario recall_app y base recall en RDS (npm run db:bootstrap)
 ├── scripts/                  # socket-demo.ts (npm run socket:demo)
 ├── tests/                    # pruebas con Vitest + Supertest (setup/, helpers/ y *.test.ts)
 ├── vitest.config.ts

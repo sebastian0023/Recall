@@ -18,13 +18,14 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-# Migraciones (npm run db:deploy, el comando por defecto) y seed (npm run seed) contra RDS, como tareas de ECS
-# de una sola ejecución. Conserva las devDependencies (la CLI de prisma y tsx), que la imagen del API no trae
+# Tareas de ECS de una sola ejecución contra RDS. Por defecto `npm run db:release`: crea o actualiza el usuario del API
+# y su base (prisma/bootstrap-db.ts, con el usuario maestro) y aplica las migraciones. El seed (npm run seed) se lanza
+# a mano. Conserva las devDependencies (la CLI de prisma y tsx), que la imagen del API no trae
 FROM build AS tools
 ENV NODE_ENV=production
 COPY seed ./seed
 USER node
-CMD ["npm", "run", "db:deploy"]
+CMD ["npm", "run", "db:release"]
 
 FROM base AS runtime
 ENV NODE_ENV=production
