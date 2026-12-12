@@ -251,6 +251,8 @@ El API corre en la máquina del desarrollador y se conecta a PostgreSQL en Docke
 
 El detalle de cada recurso, la tabla de variables por entorno, cómo se armó y la configuración para un cliente nuevo están en la sección **Producción** del README. Costo aproximado: US$1.5 al día encendido (Fargate, RDS, ALB e IP públicas); se apaga después de que se publiquen las calificaciones.
 
+**Después de la entrega final** la infraestructura pasó a **Terraform** (`infra/bootstrap` e `infra/production`). Ahora GitHub Actions corre `terraform plan` en cada Pull Request y, al integrar en `main`, el job `infra` aplica los cambios (o crea todo si no existe) antes del job `deploy`. El workflow manual **Terraform destroy** la apaga por completo para no gastar. La URL de CloudFront cambia cada vez que se recrea, así que la de esta entrega ya no responde. Los detalles están en la sección **Despliegue en AWS** del README.
+
 ## Base de datos
 
 La base de datos es relacional (PostgreSQL 17) con 6 tablas definidas en `prisma/schema.prisma`. Las llaves primarias son UUID y las 7 migraciones están versionadas en `prisma/migrations`. En esta entrega se agrega la tabla `FileAsset` (migración `file_assets`), con una relación 1:1 opcional desde `Recording` (audio) y desde `User` (avatar); `Recording.s3Key` pasa a opcional para crear una grabación sin audio y subirlo después.

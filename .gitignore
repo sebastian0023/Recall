@@ -155,3 +155,14 @@ eslint-report.json
 .scannerwork
 
 uploads/
+
+# Terraform: el state vive en S3 y nunca en el repositorio. .terraform.lock.hcl sí se versiona
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+plan.txt
+*.tfvars
+!*.tfvars.example
+crash.log
